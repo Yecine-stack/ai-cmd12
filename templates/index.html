@@ -24,6 +24,19 @@
 		}
 		h1 { font-size: 1.2rem; margin: 0; }
 		.subtitle { color: #666; font-size: 0.82rem; }
+		#agent-select {
+			padding: 8px 12px;
+			border: 1px solid #ccc;
+			border-radius: 6px;
+			font-size: 0.9rem;
+			background: white;
+			cursor: pointer;
+		}
+		.header-controls {
+			display: flex;
+			align-items: center;
+			gap: 10px;
+		}
 		#clear-btn {
 			padding: 8px 16px;
 			border: 1px solid #dc2626;
@@ -123,10 +136,16 @@
 <body>
 	<header>
 		<div>
-			<h1>System Agent</h1>
-			<div class="subtitle">Allowed commands: tasklist &middot; ipconfig &middot; ipconfig /all &middot; systeminfo</div>
+			<h1>OS Diagnostic Agent</h1>
+			<div class="subtitle">Ask a question; the selected agent will run a diagnostic command and interpret it.</div>
 		</div>
-		<button id="clear-btn">Clear history</button>
+		<div class="header-controls">
+			<select id="agent-select">
+				<option value="system" selected>System Agent</option>
+				<option value="network">Network Agent</option>
+			</select>
+			<button id="clear-btn">Clear history</button>
+		</div>
 	</header>
 
 	<main>
@@ -152,6 +171,7 @@
 		const inputEl = document.getElementById("input");
 		const sendBtn = document.getElementById("send");
 		const clearBtn = document.getElementById("clear-btn");
+		const agentSelect = document.getElementById("agent-select");
 		const executorBody = document.getElementById("executor-body");
 		const interpreterBody = document.getElementById("interpreter-body");
 		const statusEl = document.getElementById("status");
@@ -211,7 +231,7 @@
 				const res = await fetch("/chat", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ message })
+					body: JSON.stringify({ message, agent: agentSelect.value })
 				});
 				const data = await res.json();
 
@@ -253,6 +273,19 @@
 
 		sendBtn.addEventListener("click", sendMessage);
 		clearBtn.addEventListener("click", clearHistory);
+
+		agentSelect.addEventListener("change", async () => {
+			const label = agentSelect.options[agentSelect.selectedIndex].text;
+			statusEl.textContent = "Switched to " + label + " — clearing history...";
+			await clearHistory();
+			statusEl.textContent = "Now using " + label + ".";
+			setTimeout(() => {
+				if (statusEl.textContent === "Now using " + label + ".") {
+					statusEl.textContent = "";
+				}
+			}, 2000);
+			inputEl.focus();
+		});
 
 		inputEl.addEventListener("keydown", (e) => {
 			if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {

@@ -19,32 +19,34 @@ import time
 #   sfc /scannow, wevtutil cl, powershell, cmd /c, wsl, pip, npm, git,
 #   curl, wget, attrib, icacls, takeown, wmic.
 
-ALLOWED_COMMANDS = {
-	# ---- Tier 1: every argument is read-only ----
-	"systeminfo":  None,
-	"driverquery": None,
-	"getmac":      None,
-	"hostname":    None,
-	"whoami":      None,
-	"ver":         None,
-	"vol":         None,
-	# nvidia-smi: read-only GPU diagnostics (name, memory, temp, utilization).
-	# Requires an NVIDIA GPU and driver. On systems without one, the executor
-	# returns FileNotFoundError as a normal error result.
-	"nvidia-smi":  None,
+ALLOWLISTS = {
+    "system": {
+    # ---- Tier 1: every argument is read-only ----
+    "systeminfo":  None,
+    "driverquery": None,
+    "getmac":      None,
+    "hostname":    None,
+    "whoami":      None,
+    "ver":         None,
+    "vol":         None,
+    # nvidia-smi: read-only GPU diagnostics (name, memory, temp, utilization).
+    # Requires an NVIDIA GPU and driver. On systems without one, the executor
+    # returns FileNotFoundError as a normal error result.
+    "nvidia-smi":  None,
 
-	# ---- Tier 2: explicit arg whitelists (unsafe args exist) ----
-	# tasklist /v is read-only but very slow; excluded to avoid timeouts.
-	"tasklist":   ["", "/svc", "/fo csv", "/fo list", "/fo table", "/nh"],
-	"ipconfig":   ["", "/all", "/displaydns"],
-	"netstat":    ["-an", "-a", "-n", "-ano", "-s", "-e"],
-	"arp":        ["-a", "-g"],
-	"route":      ["print", "print -4", "print -6"],
-	"net":        ["share", "user", "view", "localgroup", "time", "statistics"],
-	"sc":         ["query", "query state= all", "qc"],
-	"fsutil":     ["fsinfo drives", "fsinfo drive c:", "fsinfo volume c:"],
-	"date":       ["/t"],
-	"time":       ["/t"],
+    # ---- Tier 2: explicit arg whitelists (unsafe args exist) ----
+    # tasklist /v is read-only but very slow; excluded to avoid timeouts.
+    "tasklist":   ["", "/svc", "/fo csv", "/fo list", "/fo table", "/nh"],
+    "ipconfig":   ["", "/all", "/displaydns"],
+    "netstat":    ["-an", "-a", "-n", "-ano", "-s", "-e"],
+    "arp":        ["-a", "-g"],
+    "route":      ["print", "print -4", "print -6"],
+    "net":        ["share", "user", "view", "localgroup", "time", "statistics"],
+    "sc":         ["query", "query state= all", "qc"],
+    "fsutil":     ["fsinfo drives", "fsinfo drive c:", "fsinfo volume c:"],
+    "date":       ["/t"],
+    "time":       ["/t"],
+    },
 }
 
 TIMEOUT_SECONDS = 15
@@ -61,13 +63,13 @@ NONE_SENTINEL = "none"
 
 def _reject(reason, cmd=None):
 	return {
-		"ok": False,
-		"rejected": True,
-		"command": cmd,
-		"output": None,
-		"error": reason,
-		"duration_s": 0.0,
-	}
+        "ok": False,
+        "rejected": True,
+        "command": cmd,
+        "output": None,
+        "error": reason,
+        "duration_s": 0.0,
+    }
 
 
 def _truncate(text, limit=MAX_OUTPUT_CHARS):
@@ -78,23 +80,28 @@ def _truncate(text, limit=MAX_OUTPUT_CHARS):
 	return text[:limit] + "\n... [truncated, total " + str(len(text)) + " chars]"
 
 
-def execute_command(cmd_json):
+def execute_command(cmd_json, allowlist_name):
 	"""
-	Execute a single command described by a parsed JSON dict.
+    Execute a single command described by a parsed JSON dict, validated
+    against the named allowlist.
 
-	Input:  {"cmd": "tasklist"}  or  {"cmd": "ipconfig /all"}  or  {"cmd": "none"}
-	Output: a result dict:
-		{
-			"ok": bool,
-			"rejected": bool,
-			"command": str or None,
-			"output": str or None,
-			"error": str or None,
-			"duration_s": float,
-		}
+    Input:  {"cmd": "tasklist"}  or  {"cmd": "ipconfig /all"}  or  {"cmd": "none"}
+    Output: a result dict:
+        {
+            "ok": bool,
+            "rejected": bool,
+            "command": str or None,
+            "output": str or None,
+            "error": str or None,
+            "duration_s": float,
+        }
 
-	This function never raises. It always returns a result dict.
-	"""
+    This function never raises. It always returns a result dict.
+    """
+	allowlist = ALLOWLISTS.get(allowlist_name)
+	if allowlist is None:
+		return _reject("unknown allowlist: " + str(allowlist_name))
+
 	if not isinstance(cmd_json, dict):
 		return _reject("input is not a dict")
 
@@ -109,29 +116,29 @@ def execute_command(cmd_json):
 	# Explicit no-op sentinel.
 	if cmd_string.lower() == NONE_SENTINEL:
 		return {
-			"ok": True,
-			"rejected": False,
-			"command": NONE_SENTINEL,
-			"output": "",
-			"error": None,
-			"duration_s": 0.0,
-		}
+            "ok": True,
+            "rejected": False,
+            "command": NONE_SENTINEL,
+            "output": "",
+            "error": None,
+            "duration_s": 0.0,
+        }
 
 	parts = cmd_string.split()
 	base = parts[0].lower()
 	args = parts[1:]
 	args_str = " ".join(args).strip()
 
-	if base not in ALLOWED_COMMANDS:
-		return _reject("command not in allowlist: " + base, cmd_string)
+	if base not in allowlist:
+		return _reject("command not in allowlist '" + allowlist_name + "': " + base, cmd_string)
 
-	allowed = ALLOWED_COMMANDS[base]
+	allowed = allowlist[base]
 	if allowed is not None:
 		if args_str not in allowed:
 			return _reject(
-				"args not allowed for " + base + ": " + (args_str if args_str else "(none)"),
-				cmd_string,
-			)
+                "args not allowed for " + base + " in allowlist '" + allowlist_name + "': " + (args_str if args_str else "(none)"),
+                cmd_string,
+            )
 
 	# Global special-character check. Runs after allowlist so that a request
 	# for an allowed command with forbidden chars gets a specific error.
@@ -142,40 +149,40 @@ def execute_command(cmd_json):
 	try:
 		# shell=False is mandatory: prevents injection via "&", "|", etc.
 		completed = subprocess.run(
-			[base] + args,
-			shell=False,
-			capture_output=True,
-			text=True,
-			errors="replace",
-			timeout=TIMEOUT_SECONDS,
-		)
+            [base] + args,
+            shell=False,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=TIMEOUT_SECONDS,
+        )
 	except subprocess.TimeoutExpired:
 		return {
-			"ok": False,
-			"rejected": False,
-			"command": cmd_string,
-			"output": None,
-			"error": "timeout after " + str(TIMEOUT_SECONDS) + "s",
-			"duration_s": round(time.time() - start, 3),
-		}
+            "ok": False,
+            "rejected": False,
+            "command": cmd_string,
+            "output": None,
+            "error": "timeout after " + str(TIMEOUT_SECONDS) + "s",
+            "duration_s": round(time.time() - start, 3),
+        }
 	except FileNotFoundError:
 		return {
-			"ok": False,
-			"rejected": False,
-			"command": cmd_string,
-			"output": None,
-			"error": "command not found on system: " + base,
-			"duration_s": round(time.time() - start, 3),
-		}
+            "ok": False,
+            "rejected": False,
+            "command": cmd_string,
+            "output": None,
+            "error": "command not found on system: " + base,
+            "duration_s": round(time.time() - start, 3),
+        }
 	except Exception as e:
 		return {
-			"ok": False,
-			"rejected": False,
-			"command": cmd_string,
-			"output": None,
-			"error": "execution error: " + str(e),
-			"duration_s": round(time.time() - start, 3),
-		}
+            "ok": False,
+            "rejected": False,
+            "command": cmd_string,
+            "output": None,
+            "error": "execution error: " + str(e),
+            "duration_s": round(time.time() - start, 3),
+        }
 
 	elapsed = round(time.time() - start, 3)
 	stdout = completed.stdout or ""
@@ -188,10 +195,10 @@ def execute_command(cmd_json):
 	combined = _truncate(combined)
 
 	return {
-		"ok": completed.returncode == 0,
-		"rejected": False,
-		"command": cmd_string,
-		"output": combined,
-		"error": None if completed.returncode == 0 else ("exit code " + str(completed.returncode)),
-		"duration_s": elapsed,
-	}
+        "ok": completed.returncode == 0,
+        "rejected": False,
+        "command": cmd_string,
+        "output": combined,
+        "error": None if completed.returncode == 0 else ("exit code " + str(completed.returncode)),
+        "duration_s": elapsed,
+    }

@@ -47,6 +47,20 @@ ALLOWLISTS = {
     "date":       ["/t"],
     "time":       ["/t"],
     },
+    "network": {
+    # ---- Tier 1: every argument is read-only ----
+    "hostname":   None,
+    "getmac":     None,
+
+    # ---- Tier 2: explicit arg whitelists ----
+    # ipconfig without /release, /renew, /flushdns (state-changing).
+    "ipconfig":   ["", "/all", "/displaydns"],
+    "netstat":    ["-an", "-a", "-n", "-ano", "-s", "-e"],
+    "arp":        ["-a", "-g"],
+    "route":      ["print", "print -4", "print -6"],
+    # ping only to specific safe targets (loopback and a well-known public IP).
+    "ping":       ["127.0.0.1", "8.8.8.8"],
+    },
 }
 
 TIMEOUT_SECONDS = 15
