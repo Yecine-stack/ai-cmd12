@@ -60,6 +60,8 @@ ALLOWLISTS = {
     "route":      ["print", "print -4", "print -6"],
     # ping only to specific safe targets (loopback and a well-known public IP).
     "ping":       ["127.0.0.1", "8.8.8.8"],
+    # netsh read-only subcommand: shows WinHTTP proxy configuration.
+    "netsh":      ["winhttp show proxy"],
     },
     "security": {
     # ---- Tier 1: every argument is read-only ----
@@ -70,8 +72,10 @@ ALLOWLISTS = {
 
     # ---- Tier 2: explicit arg whitelists ----
     # net: only read-only subcommands. No /add, /delete, /stop, /start.
-    "net":        ["user", "localgroup", "localgroup administrators",
-                "share", "view"],
+    # Note: "localgroup administrators" is omitted because the group name
+    # is locale-specific (French Windows uses "Administrateurs"). Use bare
+    # "localgroup" to list groups and let the interpreter find the admins.
+    "net":        ["user", "localgroup", "share", "view"],
     "tasklist":   ["", "/svc"],
     # sc: only query subcommands. No stop/start/config/create/delete.
     "sc":         ["query", "query state= all", "qc"],
