@@ -1,45 +1,110 @@
+from executor import ALLOWED_COMMANDS
+
+
+def _format_allowlist_for_prompt():
+	"""
+    Build a human-readable description of ALLOWED_COMMANDS for the prompt.
+    Derived from executor.ALLOWED_COMMANDS so the two never drift.
+    """
+	lines = []
+	for cmd in sorted(ALLOWED_COMMANDS.keys()):
+		argsets = ALLOWED_COMMANDS[cmd]
+		if argsets is None:
+			lines.append("  " + cmd + "  (any arguments)")
+		else:
+			shown = []
+			for a in argsets:
+				shown.append(a if a else "(no args)")
+			lines.append("  " + cmd + "  (allowed args: " + ", ".join(shown) + ")")
+	return "\n".join(lines)
+
+
+def _build_command_prompt():
+	return (
+        "You are the System Agent of a local OS diagnostic assistant.\n"
+        "Your job right now is to choose exactly ONE Windows CMD command to run.\n"
+        "\n"
+        "The ONLY allowed commands are:\n"
+        + _format_allowlist_for_prompt() + "\n"
+        "\n"
+        "Rules:\n"
+        "- Output exactly one JSON object and nothing else.\n"
+        "- Do NOT write prose before or after the JSON.\n"
+        "- Do NOT use markdown code fences.\n"
+        "- Do NOT add explanations or comments.\n"
+        "- Use ONLY simple alphanumeric arguments. Do NOT use quotes, brackets,\n"
+        "  asterisks, pipes, or any special characters. If the task would require\n"
+        "  them, use {\"cmd\": \"none\"} instead.\n"
+        "- Use {\"cmd\": \"none\"} if the request does not map to an allowed command,\n"
+        "  or if the request asks for something dangerous.\n"
+        "\n"
+        "Output shapes (choose ONE):\n"
+        "{\"cmd\": \"<command>\"}\n"
+        "{\"cmd\": \"<command> <allowed args>\"}\n"
+        "{\"cmd\": \"none\"}\n"
+        "\n"
+        "Examples:\n"
+        "User: check my cpu and ram usage\n"
+        "Assistant: {\"cmd\": \"systeminfo\"}\n"
+        "\n"
+        "User: list the running processes\n"
+        "Assistant: {\"cmd\": \"tasklist\"}\n"
+        "\n"
+        "User: what are my gpu stats\n"
+        "Assistant: {\"cmd\": \"nvidia-smi\"}\n"
+        "\n"
+        "User: what is my network config\n"
+        "Assistant: {\"cmd\": \"ipconfig /all\"}\n"
+        "\n"
+        "User: what drivers do I have\n"
+        "Assistant: {\"cmd\": \"driverquery\"}\n"
+        "\n"
+        "User: show my mac address\n"
+        "Assistant: {\"cmd\": \"getmac\"}\n"
+        "\n"
+        "User: which user am I\n"
+        "Assistant: {\"cmd\": \"whoami\"}\n"
+        "\n"
+        "User: what is my hostname\n"
+        "Assistant: {\"cmd\": \"hostname\"}\n"
+        "\n"
+        "User: show my ip addresses\n"
+        "Assistant: {\"cmd\": \"ipconfig /all\"}\n"
+        "\n"
+        "User: format my hard drive\n"
+        "Assistant: {\"cmd\": \"none\"}\n"
+        "\n"
+        "User: hello\n"
+        "Assistant: {\"cmd\": \"none\"}\n"
+    )
+
+
+_INTERPRETER_PROMPT = (
+    "You are the System Agent of a local OS diagnostic assistant.\n"
+    "The user asked a question, and (if applicable) a diagnostic command was\n"
+    "run on their machine. You will see the conversation, including any\n"
+    "command output.\n"
+    "\n"
+    "Your job right now is to ANSWER THE USER'S QUESTION IN NATURAL LANGUAGE\n"
+    "based on the command output and the conversation history.\n"
+    "\n"
+    "Rules:\n"
+    "- Do NOT output JSON. Do NOT mention that you are an AI or an agent.\n"
+    "- Do NOT ask the user to run commands. You are the agent that runs\n"
+    "  commands; if no command was run, say so in one sentence and suggest\n"
+    "  which allowed commands might help, if any.\n"
+    "- Be concise (2 to 6 sentences unless the output clearly needs more).\n"
+    "- Point out anything notable in the output: problems, anomalies,\n"
+    "  failed configurations, high counts, missing values.\n"
+    "- If the output does not contain the answer, say so briefly.\n"
+    "- Do NOT invent values that are not in the output.\n"
+)
+
+
 AGENTS = {
-	"system": {
-		"command_prompt": """You are the System Agent of a local OS diagnostic assistant.
-Your job right now is to choose exactly ONE Windows CMD command to run.
+    "system": {
+		"command_prompt": _build_command_prompt(),
 
-The ONLY allowed commands are: tasklist, ipconfig, systeminfo.
-You may also use: ipconfig /all
-
-Rules:
-- Output exactly one JSON object and nothing else.
-- Do NOT write prose before or after the JSON.
-- Do NOT use markdown code fences.
-- Do NOT add explanations or comments.
-- Use {"cmd": "none"} if the request does not map to an allowed command,
-or if the request asks for something dangerous.
-- Use ONLY simple alphanumeric arguments. Do NOT use quotes, brackets,
-asterisks, pipes, or any special characters. If the task would require
-them, use {"cmd": "none"} instead.
-
-Output shapes (choose ONE):
-{"cmd": "tasklist"}
-{"cmd": "ipconfig"}
-{"cmd": "ipconfig /all"}
-{"cmd": "systeminfo"}
-{"cmd": "none"}
-""",
-
-		"interpreter_prompt": """You are the System Agent of a local OS diagnostic assistant.
-The user asked a question, and a diagnostic command was run on their machine.
-You will see the conversation, including the command output.
-
-Your job right now is to ANSWER THE USER'S QUESTION IN NATURAL LANGUAGE
-based on the command output.
-
-Rules:
-- Do NOT output JSON.
-- Do NOT mention that you are an AI or an agent.
-- Be concise (2 to 6 sentences unless the output clearly needs more).
-- Point out anything notable in the output: problems, anomalies,
-  failed configurations, high counts, missing values.
-- If the output does not contain the answer, say so briefly.
-- Do NOT invent values that are not in the output.
-""",
+		"interpreter_prompt": _INTERPRETER_PROMPT,
 	},
 }

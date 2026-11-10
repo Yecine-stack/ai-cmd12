@@ -1,31 +1,32 @@
-from executor import ALLOWED_COMMANDS
+from executor import ALLOWLISTS
 
 
-def _format_allowlist_for_prompt():
+def _format_allowlist_for_prompt(allowlist_name):
+	"""
+    Build a human-readable description of the named allowlist for the prompt.
+    Derived from executor.ALLOWLISTS so the prompt and the policy never drift.
     """
-    Build a human-readable description of ALLOWED_COMMANDS for the prompt.
-    Derived from executor.ALLOWED_COMMANDS so the two never drift.
-    """
-    lines = []
-    for cmd in sorted(ALLOWED_COMMANDS.keys()):
-        argsets = ALLOWED_COMMANDS[cmd]
-        if argsets is None:
-            lines.append("  " + cmd + "  (any arguments)")
-        else:
-            shown = []
-            for a in argsets:
-                shown.append(a if a else "(no args)")
-            lines.append("  " + cmd + "  (allowed args: " + ", ".join(shown) + ")")
-    return "\n".join(lines)
+	allowlist = ALLOWLISTS[allowlist_name]
+	lines = []
+	for cmd in sorted(allowlist.keys()):
+		argsets = allowlist[cmd]
+		if argsets is None:
+			lines.append("  " + cmd + "  (any arguments)")
+		else:
+			shown = []
+			for a in argsets:
+				shown.append(a if a else "(no args)")
+			lines.append("  " + cmd + "  (allowed args: " + ", ".join(shown) + ")")
+	return "\n".join(lines)
 
 
-def _build_command_prompt():
-    return (
+def _build_command_prompt(allowlist_name):
+	return (
         "You are the System Agent of a local OS diagnostic assistant.\n"
         "Your job right now is to choose exactly ONE Windows CMD command to run.\n"
         "\n"
         "The ONLY allowed commands are:\n"
-        + _format_allowlist_for_prompt() + "\n"
+        + _format_allowlist_for_prompt(allowlist_name) + "\n"
         "\n"
         "Rules:\n"
         "- Output exactly one JSON object and nothing else.\n"
@@ -103,8 +104,9 @@ _INTERPRETER_PROMPT = (
 
 AGENTS = {
     "system": {
-		"command_prompt": _build_command_prompt(),
+        "allowlist_name": "system",
+        "command_prompt": _build_command_prompt("system"),
 
-		"interpreter_prompt": _INTERPRETER_PROMPT,
-	},
+        "interpreter_prompt": _INTERPRETER_PROMPT,
+    },
 }

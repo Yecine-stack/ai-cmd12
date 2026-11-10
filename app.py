@@ -159,7 +159,7 @@ def chat():
 		tool_output = ""
 		cmd_name = ""
 	else:
-		executor_result = execute_command(parsed)
+		executor_result = execute_command(parsed, AGENTS["system"]["allowlist_name"])
 		tool_output = executor_result["output"] or ""
 		cmd_name = executor_result["command"] or ""
 
