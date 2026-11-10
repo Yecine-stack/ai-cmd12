@@ -224,10 +224,94 @@ def _build_retry_prompt(agent_label, original_query, previous_attempts):
         "- Use a different command that outputs less\n"
         "- Combine filters (| findstr /i \"IPv4\" | findstr /v \"virtual\")\n"
         "\n"
+        "IMPORTANT: You are on Windows. Use Windows CMD commands only.\n"
+        "Do NOT use Unix/Linux commands such as head, tail, grep, sed, awk,\n"
+        "wc, cat, ls, chmod, chown, sudo, ps, kill, ln, touch, find. Use\n"
+        "Windows equivalents: findstr (not grep), more (not head/tail),\n"
+        "where (not which), dir (not ls), tasklist (not ps), taskkill (not\n"
+        "kill), type (not cat).\n"
+        "\n"
+        "IMPORTANT: preserve the context needed to interpret the result.\n"
+        "- For ipconfig: keep adapter names (findstr /i \"adapter IPv4\"), not\n"
+        "  just the IPv4 lines. The adapter name is required to identify which\n"
+        "  address is primary.\n"
+        "- For tasklist: keep the process names, do not over-filter to a\n"
+        "  single process unless the user asked for that one.\n"
+        "- For netstat: keep the header line.\n"
+        "Do NOT over-filter to the point where the output loses meaning.\n"
+        "\n"
         "Do NOT repeat any of the commands above.\n"
         "\n"
         "Output only JSON:\n"
         "{\"cmd\": \"<new command>\"}\n"
+    )
+
+
+def _build_assessment_prompt(agent_label, original_query, attempts):
+    """
+    Decide whether the current (truncated) attempt is good enough to answer,
+    or whether another retry is needed.
+
+    Attempts is the full list including the current attempt. Previous
+    attempts are shown as (command, truncated) pairs only — C2 compact form.
+    The current attempt's output is shown in full.
+    """
+    current = attempts[-1]
+    previous = attempts[:-1]
+
+    if previous:
+        prev_text = "Previous attempts (commands only):\n" + "\n".join(
+            "  #" + str(a["attempt"]) + ":  " + a["command"]
+            + (" (truncated)" if a.get("truncated") else " (ok)")
+            for a in previous
+        ) + "\n\n"
+    else:
+        prev_text = ""
+
+    current_output = current.get("output") or ""
+
+    return (
+        "You are the " + agent_label + " of a local OS diagnostic assistant.\n"
+        "\n"
+        "The user asked:\n"
+        "\n"
+        "  \"" + original_query + "\"\n"
+        "\n"
+        + prev_text
+        + "The current attempt was:\n"
+        "  #" + str(current["attempt"]) + ":  " + current["command"] + "\n"
+        "\n"
+        "Its output was truncated. Here is what is VISIBLE:\n"
+        "\n"
+        "----- BEGIN VISIBLE OUTPUT -----\n"
+        + current_output + "\n"
+        "----- END VISIBLE OUTPUT -----\n"
+        "\n"
+        "Decide: does this visible output contain enough information to answer\n"
+        "the user's question, or is the answer likely in the part that was\n"
+        "cut off?\n"
+        "\n"
+        "Consider the NATURE of the question:\n"
+        "- List/overview questions (\"what's running\", \"what services are\n"
+        "  active\", \"show me all X\", \"what processes exist\") are usually\n"
+        "  answerable from a representative sample. Truncation is usually\n"
+        "  FINE for these.\n"
+        "- Field-specific questions (\"what's my IP\", \"what's my DNS server\",\n"
+        "  \"what Windows version\", \"what's my hostname\", \"what's my\n"
+        "  uptime\") need the specific field to be visible. Truncation is\n"
+        "  usually NOT fine for these if the field is not shown above.\n"
+        "\n"
+        "Also consider the command:\n"
+        "- tasklist, systeminfo, driverquery produce long output by nature.\n"
+        "  For list questions, truncation is fine.\n"
+        "- ipconfig /all, netstat -an may hide specific fields. For field\n"
+        "  questions, truncation is usually NOT fine.\n"
+        "\n"
+        "Output exactly ONE JSON object:\n"
+        "  {\"action\": \"answer\", \"reason\": \"<why the visible output is enough>\"}\n"
+        "  {\"action\": \"retry\", \"reason\": \"<what specific data is missing>\"}\n"
+        "\n"
+        "Do NOT output anything else.\n"
     )
 
 
