@@ -70,7 +70,8 @@ ALLOWLISTS = {
 
     # ---- Tier 2: explicit arg whitelists ----
     # net: only read-only subcommands. No /add, /delete, /stop, /start.
-    "net":        ["user", "localgroup", "share", "view"],
+    "net":        ["user", "localgroup", "localgroup administrators",
+                "share", "view"],
     "tasklist":   ["", "/svc"],
     # sc: only query subcommands. No stop/start/config/create/delete.
     "sc":         ["query", "query state= all", "qc"],

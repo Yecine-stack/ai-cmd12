@@ -158,6 +158,12 @@ def _build_command_prompt(allowlist_name):
         + _format_allowlist_for_prompt(allowlist_name) + "\n"
         + "\n"
         + "Rules:\n"
+        + "- You are on Windows. Every command MUST be a real Windows CMD\n"
+        + "  command. Do NOT use Unix/Linux commands such as head, tail, grep,\n"
+        + "  sed, awk, wc, cat, ls, chmod, chown, sudo, find, ps, kill, ln,\n"
+        + "  touch. Use Windows equivalents instead: findstr (not grep),\n"
+        + "  sort, more (not head/tail), where (not which), dir (not ls),\n"
+        + "  tasklist (not ps), taskkill (not kill), type (not cat).\n"
         + "- Output exactly one JSON object and nothing else.\n"
         + "- Do NOT write prose before or after the JSON.\n"
         + "- Do NOT use markdown code fences.\n"
@@ -201,6 +207,13 @@ def _build_interpreter_prompt(agent_label):
         "  and suggest an alternative approach using available commands.\n"
         "- If a command was approved by the user and then ran, explain what\n"
         "  it did and whether it can be undone.\n"
+        "- If the user asked a factual question that does not require any\n"
+        "  command (e.g. arithmetic, definitions, common knowledge), answer\n"
+        "  it directly instead of saying you cannot.\n"
+        "- If a command failed because it was a Unix/Linux command (e.g.\n"
+        "  'head is not recognized'), explain that this is Windows and\n"
+        "  suggest the Windows equivalent (findstr for grep, more for\n"
+        "  head/tail, where for which, dir for ls, type for cat).\n"
     )
 
 
