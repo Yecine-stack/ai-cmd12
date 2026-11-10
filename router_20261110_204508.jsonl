@@ -1,0 +1,17 @@
+{"time": "2026-11-10T20:45:10.594997", "query": "why is my pc slow", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-10T20:45:10.892904", "query": "what are my gpu stats", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-10T20:45:11.230910", "query": "how much ram do i have", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-10T20:45:11.528519", "query": "what drivers do i have", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-10T20:45:11.895768", "query": "show me all my disk volumes", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-10T20:45:12.198975", "query": "is my internet working", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-10T20:45:12.516011", "query": "what dns servers am i using", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-10T20:45:12.833723", "query": "what is listening on my machine", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-10T20:45:13.166705", "query": "show my routing table", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-10T20:45:13.480711", "query": "what is my ip address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-10T20:45:13.784028", "query": "who are the administrators on this pc", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-10T20:45:14.100602", "query": "what user accounts exist", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-10T20:45:14.409105", "query": "what services are running", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-10T20:45:14.749218", "query": "what folders are shared", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-10T20:45:15.043171", "query": "what privileges do i have", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-10T20:45:15.377247", "query": "hello how are you", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-10T20:45:15.740784", "query": "something is wrong with my computer", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
