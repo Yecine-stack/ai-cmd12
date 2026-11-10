@@ -61,6 +61,25 @@ ALLOWLISTS = {
     # ping only to specific safe targets (loopback and a well-known public IP).
     "ping":       ["127.0.0.1", "8.8.8.8"],
     },
+    "security": {
+    # ---- Tier 1: every argument is read-only ----
+    # whoami covers plain, /groups, /priv, /all — all read-only.
+    "whoami":     None,
+    "hostname":   None,
+    "getmac":     None,
+
+    # ---- Tier 2: explicit arg whitelists ----
+    # net: only read-only subcommands. No /add, /delete, /stop, /start.
+    "net":        ["user", "localgroup", "share", "view"],
+    "tasklist":   ["", "/svc"],
+    # sc: only query subcommands. No stop/start/config/create/delete.
+    "sc":         ["query", "query state= all", "qc"],
+    # netstat: listening ports and connections only.
+    "netstat":    ["-an", "-ano"],
+    # ipconfig /all shows DNS servers and adapter config (read-only).
+    # Excludes /displaydns (needs elevation) and /release, /renew.
+    "ipconfig":   ["/all"],
+    },
 }
 
 TIMEOUT_SECONDS = 15
