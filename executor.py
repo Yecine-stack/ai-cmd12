@@ -46,6 +46,12 @@ ALLOWLISTS = {
     "fsutil":     ["fsinfo drives", "fsinfo drive c:", "fsinfo volume c:"],
     "date":       ["/t"],
     "time":       ["/t"],
+    # setx: user-scoped environment variables. No admin needed.
+    # Only allow setting a variable to a single word value; no paths,
+    # no quotes, no special characters. The user-scoped registry write
+    # goes through the confirmation dialog only if not in this allowlist,
+    # but adding it here means the model can propose it directly.
+    "setx":       ["DEMO hello", "DEMO", "DEMO \"\""],
     },
     "network": {
     # ---- Tier 1: every argument is read-only ----

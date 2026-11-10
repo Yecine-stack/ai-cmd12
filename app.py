@@ -609,5 +609,5 @@ def confirm():
 
 
 if __name__ == "__main__":
-	print("Logging to: " + LOG_PATH)
-	app.run(host="127.0.0.1", port=5000, debug=True)
+    print("Logging to: " + LOG_PATH)
+    app.run(host="127.0.0.1", port=5000, debug=True, use_reloader=False)
