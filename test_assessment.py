@@ -250,9 +250,31 @@ CASES = [
 		"query": "what is my IP address",
 		"agent": "network",
 		"attempts": [{"attempt": 1, "command": "ipconfig /all", "truncated": True,
-					  "output": ipconfig_sample(which="ethernet_only")}],
+					"output": ipconfig_sample(which="ethernet_only")}],
 		"expected": "retry",
 		"reason": "only Ethernet 3 visible, Wi-Fi in cut-off",
+	},
+	{
+		"query": "what is my real IP address",
+		"agent": "network",
+		"attempts": [{"attempt": 1, "command": "ipconfig /all", "truncated": True,
+					"output": (
+						"Windows IP Configuration\n"
+						"\n"
+						"Ethernet adapter Ethernet 3:\n"
+						"   Description . . . . . . . . . . . : VirtualBox Host-Only Ethernet Adapter\n"
+						"   Autoconfiguration IPv4 Address. . : 169.254.220.55\n"
+						"   Default Gateway . . . . . . . . . : \n"
+						"\n"
+						"Ethernet adapter VMware Network Adapter VMnet1:\n"
+						"   Description . . . . . . . . . . . : VMware Virtual Ethernet Adapter for VMnet1\n"
+						"   IPv4 Address. . . . . . . . . . . : 192.168.89.1\n"
+						"   Default Gateway . . . . . . . . . : \n"
+						"\n"
+						"... [truncated, total 6047 chars]"
+					)}],
+		"expected": "retry",
+		"reason": "only VMware IP visible, real Wi-Fi adapter in cut-off",
 	},
 	{
 		"query": "what DNS servers am I using",
@@ -399,10 +421,12 @@ CASES = [
 		"agent": "system",
 		"attempts": [
 			{"attempt": 1, "command": "systeminfo", "truncated": True,
-			 "preview": "Host Name: DESKTOP-X OS Name: Windows 11 BIOS Version: LENOVO"},
+			"preview": "Host Name: DESKTOP-X OS Name: Windows 11 BIOS Version: LENOVO"},
+			{"attempt": 2, "command": "systeminfo | findstr /i bios", "truncated": True,
+			"output": "BIOS Version: LENOVO NECN38WW, 7/19/2024\n... [truncated]"},
 		],
 		"expected": "answer",
-		"reason": "BIOS visible in attempt 1 preview",
+		"reason": "BIOS visible in both attempt 1 preview and attempt 2 output",
 	},
 	{
 		"query": "what DNS servers am I using",

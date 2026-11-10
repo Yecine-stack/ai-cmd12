@@ -1,0 +1,9 @@
+{"time": "2026-11-11T00:04:32.006266", "query": "What is my IP address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-11T00:05:05.596837", "query": "Is the Windows firewall open", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-11T00:05:24.194100", "query": "What are the rules in my Windows firewall", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-11T00:07:09.751512", "query": "How much free disk space do I have on C", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-11T00:07:38.544351", "query": "What drivers were installed most recently?", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-11T00:07:59.735893", "query": "What's my current uptime?", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-11T00:08:43.120375", "query": "What is my real IP address?", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-11T00:09:23.309644", "query": "Is port 3389 open on this machine?", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-11T00:09:52.891671", "query": "What is my default gateway?", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
