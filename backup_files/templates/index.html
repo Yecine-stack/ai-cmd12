@@ -2,21 +2,22 @@
 <html lang="en">
 <head>
 	<meta charset="UTF-8">
-	<title>Local LLM Chat</title>
+	<title>System Agent</title>
 	<style>
 		* { box-sizing: border-box; }
 		body {
 			font-family: system-ui, -apple-system, sans-serif;
-			max-width: 800px;
+			max-width: 900px;
 			margin: 40px auto;
 			padding: 0 20px;
 			background: #f5f5f5;
 			color: #222;
 		}
-		h1 { font-size: 1.4rem; margin-bottom: 20px; }
+		h1 { font-size: 1.4rem; margin-bottom: 6px; }
+		.subtitle { color: #666; font-size: 0.85rem; margin-bottom: 20px; }
 		textarea {
 			width: 100%;
-			min-height: 120px;
+			min-height: 90px;
 			padding: 12px;
 			font-size: 1rem;
 			font-family: inherit;
@@ -35,8 +36,9 @@
 			cursor: pointer;
 		}
 		button:disabled { background: #93c5fd; cursor: not-allowed; }
+		#status { color: #666; font-size: 0.85rem; margin-top: 8px; min-height: 1.2em; }
 		#response {
-			margin-top: 20px;
+			margin-top: 16px;
 			padding: 16px;
 			background: white;
 			border: 1px solid #ddd;
@@ -44,16 +46,29 @@
 			min-height: 60px;
 			white-space: pre-wrap;
 			word-wrap: break-word;
-			font-family: ui-monospace, monospace;
-			font-size: 0.95rem;
+			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+			font-size: 0.88rem;
+			line-height: 1.4;
 		}
-		#status { color: #666; font-size: 0.85rem; margin-top: 8px; }
+		.ok        { border-left: 4px solid #16a34a; }
+		.rejected  { border-left: 4px solid #dc2626; }
+		.noop      { border-left: 4px solid #9ca3af; }
+		.error     { border-left: 4px solid #dc2626; background: #fef2f2; }
+		.meta {
+			font-size: 0.8rem;
+			color: #555;
+			margin-bottom: 10px;
+			font-family: system-ui, sans-serif;
+		}
 	</style>
 </head>
 <body>
-	<h1>Local LLM Chat (qwen_7b_fullGPU:latest)</h1>
+	<h1>System Agent</h1>
+	<div class="subtitle">
+		Allowed commands: tasklist &middot; ipconfig &middot; systeminfo
+	</div>
 
-	<textarea id="input" placeholder="Type your message here..."></textarea>
+	<textarea id="input" placeholder="Describe what you want to check (e.g. 'list running processes' or 'show my ip config')..."></textarea>
 	<button id="send">Send</button>
 	<div id="status"></div>
 
@@ -65,6 +80,58 @@
 		const responseEl = document.getElementById("response");
 		const statusEl = document.getElementById("status");
 
+		function render(data) {
+			responseEl.className = "";
+			responseEl.textContent = "";
+
+			if (data.type === "executor_result") {
+				const cmd = data.command || "";
+
+				if (data.rejected) {
+					responseEl.className = "rejected";
+					responseEl.textContent = "[REJECTED by allowlist] " + cmd;
+					return;
+				}
+
+				if (cmd === "none") {
+					responseEl.className = "noop";
+					responseEl.textContent = "[no command selected by model]";
+					return;
+				}
+
+				responseEl.className = data.ok ? "ok" : "error";
+				const meta = document.createElement("div");
+				meta.className = "meta";
+				meta.textContent =
+					"command: " + cmd +
+					"  |  " + (data.ok ? "ok" : "error") +
+					"  |  " + data.duration_s + "s";
+				responseEl.appendChild(meta);
+
+				const body = document.createElement("div");
+				body.textContent = data.output || (data.error || "(no output)");
+				responseEl.appendChild(body);
+				return;
+			}
+
+			if (data.type === "parse_error") {
+				responseEl.className = "error";
+				responseEl.textContent =
+					"[parse error] " + (data.detail || "") +
+					"\n\nRaw model output:\n" + (data.raw || "");
+				return;
+			}
+
+			if (data.type === "error") {
+				responseEl.className = "error";
+				responseEl.textContent = "[error] " + (data.message || "unknown");
+				return;
+			}
+
+			responseEl.className = "error";
+			responseEl.textContent = "[unknown response] " + JSON.stringify(data);
+		}
+
 		async function sendMessage() {
 			const message = inputEl.value.trim();
 			if (!message) return;
@@ -72,6 +139,7 @@
 			sendBtn.disabled = true;
 			statusEl.textContent = "Waiting for model...";
 			responseEl.textContent = "";
+			responseEl.className = "";
 
 			try {
 				const res = await fetch("/chat", {
@@ -80,14 +148,10 @@
 					body: JSON.stringify({ message })
 				});
 				const data = await res.json();
-
-				if (!res.ok) {
-					responseEl.textContent = "Error: " + (data.error || "Unknown error");
-				} else {
-					responseEl.textContent = data.reply;
-				}
+				render(data);
 			} catch (err) {
-				responseEl.textContent = "Network error: " + err.message;
+				responseEl.className = "error";
+				responseEl.textContent = "[network error] " + err.message;
 			} finally {
 				sendBtn.disabled = false;
 				statusEl.textContent = "";
