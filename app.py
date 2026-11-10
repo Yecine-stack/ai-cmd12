@@ -7,7 +7,7 @@ from datetime import datetime
 from flask import Flask, request, jsonify, render_template, Response, stream_with_context
 import ollama
 
-from agents import AGENTS, _build_retry_prompt
+from agents import AGENTS, _build_retry_prompt, _build_assessment_prompt
 from executor import execute_command
 from router import route as router_route
 
@@ -224,6 +224,30 @@ def _make_attempt_dict(attempt_num, result):
     }
 
 
+def _assess(agent_label, user_message, attempts):
+    """
+    Ask the model whether the current truncated attempt is sufficient.
+    Returns "answer" or "retry". On any failure, defaults to "retry" (safe).
+    """
+    prompt = _build_assessment_prompt(agent_label, user_message, attempts)
+    messages = [
+        {"role": "system", "content": prompt},
+        {"role": "user", "content": "Decide now. Output only the JSON."},
+    ]
+    try:
+        raw = call_model(messages)
+    except Exception:
+        return "retry"
+
+    parsed, _ = parse_json_lenient(raw)
+    if not isinstance(parsed, dict):
+        return "retry"
+    action = parsed.get("action")
+    if action not in ("answer", "retry"):
+        return "retry"
+    return action
+
+
 @app.route("/chat", methods=["POST"])
 def chat():
     data = request.get_json(silent=True) or {}
@@ -307,8 +331,52 @@ def chat():
     attempt = _make_attempt_dict(attempt_num, result)
     attempts = attempts_so_far + [attempt]
 
-    # ---- Truncated + budget left? -> ask client to retry ----
+    # ---- Truncated + budget left? -> assess whether to retry ----
     if attempt["truncated"] and attempt_num < MAX_ATTEMPTS:
+        assessment = _assess(label, user_message, attempts)
+        log_entry({
+            "time": datetime.now().isoformat(),
+            "agent": agent_name,
+            "user": user_message,
+            "attempt_num": attempt_num,
+            "assessment": assessment,
+            "type": "assessment",
+        })
+        if assessment == "answer":
+            cap_hit = False
+            interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
+            CONVERSATION.append({
+                "user": user_message,
+                "cmd_json": json.dumps({"cmd": attempt["command"]}),
+                "cmd_name": attempt["command"],
+                "tool_output": attempt["output"],
+                "interpretation": interpretation,
+            })
+            trim_history()
+            log_entry({
+                "time": datetime.now().isoformat(),
+                "agent": agent_name,
+                "routing_mode": routing_mode,
+                "router_fallback": router_fallback,
+                "user": user_message,
+                "attempts": attempts,
+                "interpretation": interpretation,
+                "cap_hit": False,
+                "stopped_by_assessment": True,
+                "type": "loop_result",
+            })
+            return jsonify({
+                "type": "final",
+                "attempts": attempts,
+                "interpretation": interpretation,
+                "cap_hit": False,
+                "agent": agent_name,
+                "agent_label": label,
+                "routing_mode": routing_mode,
+                "router_fallback": router_fallback,
+                "stopped_by_assessment": True,
+            })
+        # else fall through to retry
         return jsonify({
             "type": "retry",
             "attempt": attempt,
@@ -444,8 +512,52 @@ def confirm():
     attempt = _make_attempt_dict(attempt_num, result)
     attempts = attempts_so_far + [attempt]
 
-    # If truncated and budget remains, ask client to retry.
+    # If truncated and budget remains, assess whether to retry.
     if attempt["truncated"] and attempt_num < MAX_ATTEMPTS:
+        assessment = _assess(label, user_message, attempts)
+        log_entry({
+            "time": datetime.now().isoformat(),
+            "agent": agent_name,
+            "user": user_message,
+            "attempt_num": attempt_num,
+            "assessment": assessment,
+            "type": "assessment",
+        })
+        if assessment == "answer":
+            cap_hit = False
+            interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
+            CONVERSATION.append({
+                "user": user_message,
+                "cmd_json": json.dumps({"cmd": command_string}),
+                "cmd_name": command_string,
+                "tool_output": attempt["output"],
+                "interpretation": interpretation,
+            })
+            trim_history()
+            log_entry({
+                "time": datetime.now().isoformat(),
+                "agent": agent_name,
+                "routing_mode": "manual",
+                "router_fallback": False,
+                "user": user_message,
+                "attempts": attempts,
+                "interpretation": interpretation,
+                "cap_hit": False,
+                "stopped_by_assessment": True,
+                "confirmation": "allow",
+                "type": "loop_result",
+            })
+            return jsonify({
+                "type": "final",
+                "attempts": attempts,
+                "interpretation": interpretation,
+                "cap_hit": False,
+                "agent": agent_name,
+                "agent_label": label,
+                "routing_mode": "manual",
+                "router_fallback": False,
+                "stopped_by_assessment": True,
+            })
         return jsonify({
             "type": "retry",
             "attempt": attempt,
