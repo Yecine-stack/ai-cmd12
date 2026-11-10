@@ -263,11 +263,18 @@ def _build_assessment_prompt(agent_label, original_query, attempts):
     previous = attempts[:-1]
 
     if previous:
-        prev_text = "Previous attempts (commands only):\n" + "\n".join(
-            "  #" + str(a["attempt"]) + ":  " + a["command"]
-            + (" (truncated)" if a.get("truncated") else " (ok)")
-            for a in previous
-        ) + "\n\n"
+        lines = []
+        for a in previous:
+            line = "  #" + str(a["attempt"]) + ":  " + a["command"]
+            line += " (truncated)" if a.get("truncated") else " (ok)"
+            preview = (a.get("preview") or "").strip()
+            if preview:
+                preview_clean = " ".join(preview.split())
+                if len(preview_clean) > 200:
+                    preview_clean = preview_clean[:200] + "..."
+                line += "\n      preview: " + preview_clean
+            lines.append(line)
+        prev_text = "Previous attempts:\n" + "\n".join(lines) + "\n\n"
     else:
         prev_text = ""
 

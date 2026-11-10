@@ -212,6 +212,7 @@ def _interpret(agent, user_message, attempts, cap_hit, last_rejected):
 
 
 def _make_attempt_dict(attempt_num, result):
+    output = result.get("output") or ""
     return {
         "attempt": attempt_num,
         "command": result.get("command") or "",
@@ -219,8 +220,9 @@ def _make_attempt_dict(attempt_num, result):
         "rejected": result.get("rejected"),
         "truncated": result.get("truncated", False),
         "duration_s": result.get("duration_s", 0.0),
-        "output_len": len(result.get("output") or ""),
-        "output": result.get("output") or "",
+        "output_len": len(output),
+        "output": output,
+        "preview": output[:200],
     }
 
 
