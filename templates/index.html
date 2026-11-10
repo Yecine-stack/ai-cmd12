@@ -313,7 +313,11 @@
 				clearInterval(timer);
 				allowBtn.disabled = true;
 				denyBtn.disabled = true;
-				submitConfirmation(data.nonce, "deny");
+				if (window.__pendingConfirm) {
+					window.__pendingConfirm(data.nonce, "deny");
+				} else {
+					submitConfirmation(data.nonce, "deny", { message: "", manual: null });
+				}
 			}, data.ttl_seconds * 1000);
 
 			allowBtn.addEventListener("click", () => {
@@ -321,7 +325,11 @@
 				clearInterval(timer);
 				allowBtn.disabled = true;
 				denyBtn.disabled = true;
-				submitConfirmation(data.nonce, "allow");
+				if (window.__pendingConfirm) {
+					window.__pendingConfirm(data.nonce, "allow");
+				} else {
+					submitConfirmation(data.nonce, "allow", { message: "", manual: null });
+				}
 			});
 
 			denyBtn.addEventListener("click", () => {
@@ -329,13 +337,54 @@
 				clearInterval(timer);
 				allowBtn.disabled = true;
 				denyBtn.disabled = true;
-				submitConfirmation(data.nonce, "deny");
+				if (window.__pendingConfirm) {
+					window.__pendingConfirm(data.nonce, "deny");
+				} else {
+					submitConfirmation(data.nonce, "deny", { message: "", manual: null });
+				}
 			});
 
 			sendBtn.disabled = true;
 		}
 
-		async function submitConfirmation(nonce, decision) {
+		function renderAttempts(attempts) {
+			clearAttemptsPanel();
+			if (!attempts) return;
+			for (const a of attempts) {
+				appendAttemptRow(a);
+			}
+		}
+
+		function renderFinal(data) {
+			renderAttempts(data.attempts);
+
+			const last = data.attempts && data.attempts.length
+				? data.attempts[data.attempts.length - 1]
+				: null;
+
+			if (data.denied) {
+				executorBody.textContent = "";
+				executorBody.className = "panel-body";
+				const span = document.createElement("span");
+				span.className = "marker-rejected";
+				span.textContent = "[DENIED by user]" +
+					(last ? " " + last.command : "");
+				executorBody.appendChild(span);
+			} else if (last) {
+				renderExecutor({
+					ok: last.ok,
+					rejected: last.rejected,
+					command: last.command,
+					output: last.output,
+					error: null,
+					duration_s: last.duration_s,
+				});
+			}
+
+			renderInterpretation(data.interpretation);
+		}
+
+		async function submitConfirmation(nonce, decision, resumeState) {
 			statusEl.textContent = (decision === "allow")
 				? "Running approved command..."
 				: "Recording denial...";
@@ -355,25 +404,72 @@
 					return;
 				}
 
-				if (decision === "deny") {
-					executorBody.textContent = "";
-					executorBody.className = "panel-body";
-					const span = document.createElement("span");
-					span.className = "marker-rejected";
-					span.textContent = "[DENIED by user] " + (data.executor_result.command || "");
-					executorBody.appendChild(span);
-				} else {
-					renderExecutor(data.executor_result);
+				if (data.type === "retry") {
+					appendAttemptRow(data.attempt);
+					await continueLoop(resumeState.message, resumeState.manual, {
+						attempts: data.attempts_so_far,
+						agent: data.agent,
+						routing_mode: data.routing_mode,
+						router_fallback: data.router_fallback,
+					});
+				} else if (data.type === "final") {
+					renderFinal(data);
 				}
-
-				renderInterpretation(data.interpretation);
 			} catch (err) {
 				executorBody.textContent = "[network error] " + err.message;
 				executorBody.className = "panel-body marker-error";
 			} finally {
 				sendBtn.disabled = false;
+				clearBtn.disabled = false;
 				statusEl.textContent = "";
 				inputEl.focus();
+			}
+		}
+
+		async function continueLoop(message, manual, retryState) {
+			const payload = { message };
+			if (manual) payload.agent = manual;
+			if (retryState) payload.retry_state = retryState;
+
+			const res = await fetch("/chat", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(payload)
+			});
+			const data = await res.json();
+
+			if (data.type === "error") {
+				executorBody.textContent = "[error] " + (data.message || "unknown");
+				executorBody.className = "panel-body marker-error";
+				interpreterBody.textContent = "";
+				return;
+			}
+
+			if (data.type === "needs_confirmation") {
+				renderAttempts(data.attempts_so_far);
+				renderConfirmationPrompt(data);
+				const resume = { message: message, manual: manual };
+				const oldSubmit = window.__pendingConfirm;
+				window.__pendingConfirm = (nonce, decision) => {
+					submitConfirmation(nonce, decision, resume);
+				};
+				return;
+			}
+
+			if (data.type === "retry") {
+				appendAttemptRow(data.attempt);
+				await continueLoop(message, manual, {
+					attempts: data.attempts_so_far,
+					agent: data.agent,
+					routing_mode: data.routing_mode,
+					router_fallback: data.router_fallback,
+				});
+				return;
+			}
+
+			if (data.type === "final") {
+				renderFinal(data);
+				return;
 			}
 		}
 
@@ -444,36 +540,14 @@
 			clearBtn.disabled = true;
 			statusEl.textContent = "Waiting for model...";
 			clearAttemptsPanel();
+			executorBody.textContent = "";
+			executorBody.className = "panel-body";
 			interpreterBody.textContent = "";
 
+			const manual = manualToggle.checked ? agentSelect.value : null;
+
 			try {
-				const payload = { message };
-				if (manualToggle.checked) {
-					payload.agent = agentSelect.value;
-				}
-
-				const res = await fetch("/chat", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(payload)
-				});
-
-				const reader = res.body.getReader();
-				const decoder = new TextDecoder();
-				let buffer = "";
-
-				while (true) {
-					const { done, value } = await reader.read();
-					if (done) break;
-					buffer += decoder.decode(value, { stream: true });
-					const parts = buffer.split("\n\n");
-					buffer = parts.pop();
-					for (const block of parts) {
-						if (!block.trim()) continue;
-						const { event, data } = parseSSEBlock(block);
-						handleSSEEvent(event, data);
-					}
-				}
+				await continueLoop(message, manual, null);
 				inputEl.value = "";
 			} catch (err) {
 				executorBody.textContent = "[network error] " + err.message;

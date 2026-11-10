@@ -158,189 +158,254 @@ def clear():
 MAX_ATTEMPTS = 5
 
 
+def _routing(data):
+    user_message = (data.get("message") or "").strip()
+    manual_agent = (data.get("agent") or "").strip()
+
+    if manual_agent:
+        return user_message, manual_agent, "manual", False
+
+    routing = router_route(user_message)
+    return user_message, routing["agent"], "router", routing["fallback"]
+
+
+def _interpret(agent, user_message, attempts, cap_hit, last_rejected):
+    last = attempts[-1] if attempts else None
+    tool_output = ""
+    last_cmd_name = ""
+
+    if last is not None:
+        last_cmd_name = last.get("command") or ""
+        tool_output = (last.get("output") or "")
+
+    messages = build_messages(agent["interpreter_prompt"])
+    messages.append({"role": "user", "content": user_message})
+
+    if cap_hit:
+        messages.append({
+            "role": "user",
+            "content": "TOOL OUTPUT (" + last_cmd_name + ") [TRUNCATED — "
+                    + str(MAX_ATTEMPTS) + " attempts made, output still too large]:\n"
+                    + tool_output,
+        })
+    elif last_rejected:
+        messages.append({
+            "role": "user",
+            "content": "[the requested command was rejected by the allowlist: "
+                    + str(last_cmd_name) + "]",
+        })
+    elif last_cmd_name == "none" or not tool_output:
+        messages.append({
+            "role": "user",
+            "content": "[no command was executed for this request]",
+        })
+    else:
+        messages.append({
+            "role": "user",
+            "content": "TOOL OUTPUT (" + last_cmd_name + "):\n" + tool_output,
+        })
+
+    try:
+        return call_model(messages)
+    except Exception as e:
+        return "[interpreter failed: " + str(e) + "]"
+
+
+def _make_attempt_dict(attempt_num, result):
+    return {
+        "attempt": attempt_num,
+        "command": result.get("command") or "",
+        "ok": result.get("ok"),
+        "rejected": result.get("rejected"),
+        "truncated": result.get("truncated", False),
+        "duration_s": result.get("duration_s", 0.0),
+        "output_len": len(result.get("output") or ""),
+        "output": result.get("output") or "",
+    }
+
+
 @app.route("/chat", methods=["POST"])
 def chat():
     data = request.get_json(silent=True) or {}
     user_message = (data.get("message") or "").strip()
-    manual_agent = (data.get("agent") or "").strip()
 
     if not user_message:
         return jsonify({"type": "error", "message": "Empty message"}), 400
 
-    def generate():
-        # ---- Route ----
-        router_fallback = False
-        if manual_agent:
-            agent_name = manual_agent
-            routing_mode = "manual"
-        else:
-            try:
-                routing = router_route(user_message)
-                agent_name = routing["agent"]
-                router_fallback = routing["fallback"]
-                routing_mode = "router"
-            except Exception as e:
-                yield _sse("error", {"message": "Router failed: " + str(e)})
-                return
+    retry_state = data.get("retry_state")
+    attempts_so_far = retry_state.get("attempts", []) if retry_state else []
+    agent_name = retry_state.get("agent") if retry_state else None
+    router_fallback = retry_state.get("router_fallback", False) if retry_state else False
+    routing_mode = retry_state.get("routing_mode", "router") if retry_state else None
 
-        if agent_name not in AGENTS:
-            yield _sse("error", {"message": "Unknown agent: " + agent_name})
-            return
+    if not agent_name:
+        try:
+            _, agent_name, routing_mode, router_fallback = _routing(data)
+        except Exception as e:
+            return jsonify({"type": "error", "message": "Router failed: " + str(e)}), 500
 
-        agent = AGENTS[agent_name]
-        label = _agent_label(agent_name)
+    if agent_name not in AGENTS:
+        return jsonify({"type": "error", "message": "Unknown agent: " + agent_name}), 400
 
-        yield _sse("route", {
+    agent = AGENTS[agent_name]
+    label = _agent_label(agent_name)
+
+    attempt_num = len(attempts_so_far) + 1
+
+    # ---- Build command prompt ----
+    if attempt_num == 1:
+        messages_for_command = build_messages(agent["command_prompt"])
+        messages_for_command.append({"role": "user", "content": user_message})
+    else:
+        retry_prompt = _build_retry_prompt(label, user_message, attempts_so_far)
+        messages_for_command = [
+            {"role": "system", "content": retry_prompt},
+            {"role": "user", "content": "Propose the next narrower command now."},
+        ]
+
+    try:
+        command_raw = call_model(messages_for_command)
+    except Exception as e:
+        return jsonify({"type": "error", "message": "Command model call failed: " + str(e)}), 500
+
+    parsed, method = parse_json_lenient(command_raw)
+    if parsed is None:
+        return jsonify({"type": "error", "message": "Parse error: " + method, "raw": command_raw})
+
+    cmd_string = parsed.get("cmd") if isinstance(parsed, dict) else None
+    if not isinstance(cmd_string, str):
+        return jsonify({"type": "error", "message": "Invalid shape: no cmd string"})
+
+    result = execute_command(parsed, agent["allowlist_name"])
+
+    # ---- Confirmation needed (any attempt) ----
+    if result.get("needs_confirmation"):
+        _cleanup_pending()
+        nonce = uuid.uuid4().hex
+        PENDING[nonce] = {
+            "command": result["command"],
+            "agent": agent_name,
+            "allowlist_name": agent["allowlist_name"],
+            "user_message": user_message,
+            "attempts_so_far": attempts_so_far,
+            "expires_at": time.time() + PENDING_TTL,
+        }
+        return jsonify({
+            "type": "needs_confirmation",
+            "command": result["command"],
+            "nonce": nonce,
+            "ttl_seconds": PENDING_TTL,
+            "agent": agent_name,
+            "agent_label": label,
+            "routing_mode": routing_mode,
+            "router_fallback": router_fallback,
+            "attempt_num": attempt_num,
+            "attempts_so_far": attempts_so_far,
+        })
+
+    # ---- Record attempt ----
+    attempt = _make_attempt_dict(attempt_num, result)
+    attempts = attempts_so_far + [attempt]
+
+    # ---- Truncated + budget left? -> ask client to retry ----
+    if attempt["truncated"] and attempt_num < MAX_ATTEMPTS:
+        return jsonify({
+            "type": "retry",
+            "attempt": attempt,
+            "attempts_so_far": attempts,
             "agent": agent_name,
             "agent_label": label,
             "routing_mode": routing_mode,
             "router_fallback": router_fallback,
         })
 
-        # ---- Attempt loop ----
-        attempts = []
-        last_result = None
-        last_cmd_name = ""
+    # ---- Final ----
+    cap_hit = attempt["truncated"] and attempt_num >= MAX_ATTEMPTS
+    interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
+
+    CONVERSATION.append({
+        "user": user_message,
+        "cmd_json": json.dumps({"cmd": attempt["command"]}),
+        "cmd_name": attempt["command"],
+        "tool_output": attempt["output"],
+        "interpretation": interpretation,
+    })
+    trim_history()
+
+    log_entry({
+        "time": datetime.now().isoformat(),
+        "agent": agent_name,
+        "routing_mode": routing_mode,
+        "router_fallback": router_fallback,
+        "user": user_message,
+        "attempts": attempts,
+        "interpretation": interpretation,
+        "cap_hit": cap_hit,
+        "type": "loop_result",
+    })
+
+    return jsonify({
+        "type": "final",
+        "attempts": attempts,
+        "interpretation": interpretation,
+        "cap_hit": cap_hit,
+        "agent": agent_name,
+        "agent_label": label,
+        "routing_mode": routing_mode,
+        "router_fallback": router_fallback,
+    })
+
+
+@app.route("/confirm", methods=["POST"])
+def confirm():
+    data = request.get_json(silent=True) or {}
+    nonce = (data.get("nonce") or "").strip()
+    decision = (data.get("decision") or "").strip().lower()
+
+    if not nonce or decision not in ("allow", "deny"):
+        return jsonify({"type": "error", "message": "invalid nonce or decision"}), 400
+
+    _cleanup_pending()
+    entry = PENDING.pop(nonce, None)
+
+    if entry is None:
+        return jsonify({"type": "error", "message": "confirmation expired or invalid"}), 400
+
+    agent_name = entry["agent"]
+    allowlist_name = entry["allowlist_name"]
+    user_message = entry["user_message"]
+    command_string = entry["command"]
+    attempts_so_far = entry.get("attempts_so_far", [])
+
+    if agent_name not in AGENTS:
+        return jsonify({"type": "error", "message": "unknown agent: " + agent_name}), 400
+
+    agent = AGENTS[agent_name]
+    label = _agent_label(agent_name)
+    attempt_num = len(attempts_so_far) + 1
+
+    if decision == "deny":
+        # Deny: use the last successful attempt's output for interpretation.
+        # If there are no prior attempts (deny on attempt 1), interpret as "denied".
+        attempt = {
+            "attempt": attempt_num,
+            "command": command_string,
+            "ok": False,
+            "rejected": True,
+            "truncated": False,
+            "duration_s": 0.0,
+            "output_len": 0,
+            "output": "",
+        }
+        attempts = attempts_so_far + [attempt]
         cap_hit = False
+        interpretation = _interpret(agent, user_message, attempts, cap_hit, last_rejected=True)
 
-        for attempt_num in range(1, MAX_ATTEMPTS + 1):
-            if attempt_num == 1:
-                messages_for_command = build_messages(agent["command_prompt"])
-                messages_for_command.append({"role": "user", "content": user_message})
-                try:
-                    command_raw = call_model(messages_for_command)
-                except Exception as e:
-                    yield _sse("error", {"message": "Command model call failed: " + str(e)})
-                    return
-            else:
-                retry_prompt = _build_retry_prompt(label, user_message, attempts)
-                messages_for_command = [
-                    {"role": "system", "content": retry_prompt},
-                    {"role": "user", "content": "Propose the next narrower command now."},
-                ]
-                try:
-                    command_raw = call_model(messages_for_command)
-                except Exception as e:
-                    yield _sse("error", {"message": "Retry model call failed: " + str(e)})
-                    return
-
-            parsed, method = parse_json_lenient(command_raw)
-
-            if parsed is None:
-                yield _sse("error", {"message": "Parse error: " + method, "raw": command_raw})
-                return
-
-            cmd_string = parsed.get("cmd") if isinstance(parsed, dict) else None
-            if not isinstance(cmd_string, str):
-                yield _sse("error", {"message": "Invalid shape: no cmd string"})
-                return
-
-            # First attempt: may trigger confirmation path
-            if attempt_num == 1:
-                result = execute_command(parsed, agent["allowlist_name"])
-
-                if result.get("needs_confirmation"):
-                    _cleanup_pending()
-                    nonce = uuid.uuid4().hex
-                    PENDING[nonce] = {
-                        "command": result["command"],
-                        "agent": agent_name,
-                        "allowlist_name": agent["allowlist_name"],
-                        "user_message": user_message,
-                        "expires_at": time.time() + PENDING_TTL,
-                    }
-                    yield _sse("needs_confirmation", {
-                        "command": result["command"],
-                        "nonce": nonce,
-                        "ttl_seconds": PENDING_TTL,
-                        "agent": agent_name,
-                        "routing_mode": routing_mode,
-                        "router_fallback": router_fallback,
-                    })
-                    log_entry({
-                        "time": datetime.now().isoformat(),
-                        "agent": agent_name,
-                        "routing_mode": routing_mode,
-                        "router_fallback": router_fallback,
-                        "user": user_message,
-                        "command_raw": command_raw,
-                        "parse_method": method,
-                        "executor": {
-                            "needs_confirmation": True,
-                            "command": result["command"],
-                        },
-                        "interpretation": None,
-                        "confirmation": "pending",
-                    })
-                    return
-            else:
-                result = execute_command(parsed, agent["allowlist_name"])
-
-            # Record this attempt
-            attempt = {
-                "attempt": attempt_num,
-                "command": cmd_string,
-                "ok": result.get("ok"),
-                "rejected": result.get("rejected"),
-                "truncated": result.get("truncated", False),
-                "duration_s": result.get("duration_s", 0.0),
-                "output_len": len(result.get("output") or ""),
-                "output_preview": (result.get("output") or "")[:MAX_PREVIEW],
-            }
-            attempts.append(attempt)
-            last_result = result
-            last_cmd_name = cmd_string
-
-            yield _sse("attempt", attempt)
-
-            if not result.get("truncated"):
-                break
-
-            # Truncated: loop for a narrower command (unless cap reached)
-            if attempt_num == MAX_ATTEMPTS:
-                cap_hit = True
-
-        # ---- Interpretation ----
-        messages_for_interpret = build_messages(agent["interpreter_prompt"])
-        messages_for_interpret.append({"role": "user", "content": user_message})
-
-        tool_output = last_result.get("output") or ""
-
-        if cap_hit:
-            messages_for_interpret.append({
-                "role": "user",
-                "content": "TOOL OUTPUT (" + last_cmd_name + ") [TRUNCATED — " +
-                        str(MAX_ATTEMPTS) + " attempts made, output still too large]:\n" +
-                        tool_output,
-            })
-        elif last_result.get("rejected"):
-            messages_for_interpret.append({
-                "role": "user",
-                "content": "[the requested command was rejected by the allowlist: "
-                        + str(last_cmd_name) + "]",
-            })
-        elif last_cmd_name == "none" or not tool_output:
-            messages_for_interpret.append({
-                "role": "user",
-                "content": "[no command was executed for this request]",
-            })
-        else:
-            messages_for_interpret.append({
-                "role": "user",
-                "content": "TOOL OUTPUT (" + last_cmd_name + "):\n" + tool_output,
-            })
-
-        try:
-            interpretation = call_model(messages_for_interpret)
-        except Exception as e:
-            interpretation = "[interpreter failed: " + str(e) + "]"
-
-        # ---- Persist the turn ----
         CONVERSATION.append({
             "user": user_message,
-            "cmd_json": json.dumps({"cmd": last_cmd_name}),
-            "cmd_name": last_cmd_name,
-            "tool_output": tool_output,
+            "cmd_json": json.dumps({"cmd": command_string}),
+            "cmd_name": command_string,
+            "tool_output": "",
             "interpretation": interpretation,
         })
         trim_history()
@@ -348,149 +413,85 @@ def chat():
         log_entry({
             "time": datetime.now().isoformat(),
             "agent": agent_name,
-            "routing_mode": routing_mode,
-            "router_fallback": router_fallback,
+            "routing_mode": "manual",
+            "router_fallback": False,
             "user": user_message,
             "attempts": attempts,
             "interpretation": interpretation,
-            "cap_hit": cap_hit,
+            "confirmation": "deny",
             "type": "loop_result",
         })
 
-        yield _sse("interpretation", {
-            "text": interpretation,
-            "cap_hit": cap_hit,
-            "final_command": last_cmd_name,
-            "final_output": tool_output,
+        return jsonify({
+            "type": "final",
+            "attempts": attempts,
+            "interpretation": interpretation,
+            "cap_hit": False,
+            "agent": agent_name,
+            "agent_label": label,
+            "routing_mode": "manual",
+            "router_fallback": False,
+            "denied": True,
         })
-        yield _sse("done", {})
 
-    return Response(stream_with_context(generate()), mimetype="text/event-stream")
+    # ---- Allow: run the command ----
+    result = execute_command(
+        {"cmd": command_string},
+        allowlist_name,
+        bypass_allowlist=True,
+    )
 
+    attempt = _make_attempt_dict(attempt_num, result)
+    attempts = attempts_so_far + [attempt]
 
-@app.route("/confirm", methods=["POST"])
-def confirm():
-	data = request.get_json(silent=True) or {}
-	nonce = (data.get("nonce") or "").strip()
-	decision = (data.get("decision") or "").strip().lower()
+    # If truncated and budget remains, ask client to retry.
+    if attempt["truncated"] and attempt_num < MAX_ATTEMPTS:
+        return jsonify({
+            "type": "retry",
+            "attempt": attempt,
+            "attempts_so_far": attempts,
+            "agent": agent_name,
+            "agent_label": label,
+            "routing_mode": "manual",
+            "router_fallback": False,
+        })
 
-	if not nonce or decision not in ("allow", "deny"):
-		return jsonify({"type": "error", "message": "invalid nonce or decision"}), 400
+    # Final
+    cap_hit = attempt["truncated"] and attempt_num >= MAX_ATTEMPTS
+    interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
 
-	_cleanup_pending()
-	entry = PENDING.pop(nonce, None)
+    CONVERSATION.append({
+        "user": user_message,
+        "cmd_json": json.dumps({"cmd": command_string}),
+        "cmd_name": command_string,
+        "tool_output": attempt["output"],
+        "interpretation": interpretation,
+    })
+    trim_history()
 
-	if entry is None:
-		return jsonify({"type": "error", "message": "confirmation expired or invalid"}), 400
+    log_entry({
+        "time": datetime.now().isoformat(),
+        "agent": agent_name,
+        "routing_mode": "manual",
+        "router_fallback": False,
+        "user": user_message,
+        "attempts": attempts,
+        "interpretation": interpretation,
+        "cap_hit": cap_hit,
+        "confirmation": "allow",
+        "type": "loop_result",
+    })
 
-	agent_name = entry["agent"]
-	allowlist_name = entry["allowlist_name"]
-	user_message = entry["user_message"]
-	command_string = entry["command"]
-
-	if agent_name not in AGENTS:
-		return jsonify({"type": "error", "message": "unknown agent: " + agent_name}), 400
-
-	agent = AGENTS[agent_name]
-
-	# ---- Build the interpretation context based on the decision ----
-	messages_for_interpret = build_messages(agent["interpreter_prompt"])
-	messages_for_interpret.append({"role": "user", "content": user_message})
-
-	if decision == "deny":
-		executor_result = {
-			"ok": False,
-			"rejected": True,
-			"needs_confirmation": False,
-			"command": command_string,
-			"output": None,
-			"error": "denied by user",
-			"duration_s": 0.0,
-		}
-		tool_output = ""
-		cmd_name = command_string
-		messages_for_interpret.append({
-			"role": "user",
-			"content": "[the requested command was denied by the user and did not run: "
-					+ command_string + "]",
-		})
-	else:
-		# User approved. Run the command with bypass_allowlist=True.
-		executor_result = execute_command(
-			{"cmd": command_string},
-			allowlist_name,
-			bypass_allowlist=True,
-		)
-		tool_output = executor_result.get("output") or ""
-		cmd_name = executor_result.get("command") or command_string
-
-		if executor_result.get("error") and not executor_result.get("ok"):
-			messages_for_interpret.append({
-				"role": "user",
-				"content": "TOOL OUTPUT (" + cmd_name + ") [user-approved, error]:\n"
-						+ (executor_result.get("error") or "") + "\n"
-						+ (tool_output or ""),
-			})
-		else:
-			messages_for_interpret.append({
-				"role": "user",
-				"content": "TOOL OUTPUT (" + cmd_name + ") [user-approved]:\n" + tool_output,
-			})
-
-	try:
-		interpretation = call_model(messages_for_interpret)
-	except Exception as e:
-		interpretation = "[interpreter failed: " + str(e) + "]"
-
-	CONVERSATION.append({
-		"user": user_message,
-		"cmd_json": json.dumps({"cmd": command_string}),
-		"cmd_name": cmd_name,
-		"tool_output": tool_output,
-		"interpretation": interpretation,
-	})
-	trim_history()
-
-	log_entry({
-		"time": datetime.now().isoformat(),
-		"agent": agent_name,
-		"routing_mode": "manual",
-		"router_fallback": False,
-		"user": user_message,
-		"command_raw": json.dumps({"cmd": command_string}),
-		"parse_method": "confirmation",
-		"executor": {
-			"ok": executor_result.get("ok", False),
-			"rejected": executor_result.get("rejected", False),
-			"needs_confirmation": False,
-			"command": cmd_name,
-			"error": executor_result.get("error"),
-			"duration_s": executor_result.get("duration_s", 0.0),
-			"output_len": len(tool_output),
-		},
-		"interpretation": interpretation,
-		"confirmation": decision,
-	})
-
-	return jsonify({
-		"type": "executor_result",
-		"executor_result": {
-			"ok": executor_result.get("ok", False),
-			"rejected": executor_result.get("rejected", False),
-			"needs_confirmation": False,
-			"command": cmd_name,
-			"output": executor_result.get("output"),
-			"error": executor_result.get("error"),
-			"duration_s": executor_result.get("duration_s", 0.0),
-		},
-		"interpretation": interpretation,
-		"parse_method": "confirmation",
-		"raw_command": json.dumps({"cmd": command_string}),
-		"agent": agent_name,
-		"routing_mode": "manual",
-		"router_fallback": False,
-		"confirmation": decision,
-	})
+    return jsonify({
+        "type": "final",
+        "attempts": attempts,
+        "interpretation": interpretation,
+        "cap_hit": cap_hit,
+        "agent": agent_name,
+        "agent_label": label,
+        "routing_mode": "manual",
+        "router_fallback": False,
+    })
 
 
 if __name__ == "__main__":
