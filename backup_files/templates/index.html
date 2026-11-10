@@ -37,6 +37,19 @@
 			align-items: center;
 			gap: 10px;
 		}
+		.toggle-label {
+			display: flex;
+			align-items: center;
+			gap: 6px;
+			font-size: 0.85rem;
+			color: #555;
+			cursor: pointer;
+			user-select: none;
+		}
+		#agent-select:disabled {
+			opacity: 0.45;
+			cursor: not-allowed;
+		}
 		#clear-btn {
 			padding: 8px 16px;
 			border: 1px solid #dc2626;
@@ -140,7 +153,11 @@
 			<div class="subtitle">Ask a question; the selected agent will run a diagnostic command and interpret it.</div>
 		</div>
 		<div class="header-controls">
-			<select id="agent-select">
+			<label class="toggle-label">
+				<input type="checkbox" id="manual-toggle">
+				Manual agent
+			</label>
+			<select id="agent-select" disabled>
 				<option value="system" selected>System Agent</option>
 				<option value="network">Network Agent</option>
 				<option value="security">Security Agent</option>
@@ -173,6 +190,7 @@
 		const sendBtn = document.getElementById("send");
 		const clearBtn = document.getElementById("clear-btn");
 		const agentSelect = document.getElementById("agent-select");
+		const manualToggle = document.getElementById("manual-toggle");
 		const executorBody = document.getElementById("executor-body");
 		const interpreterBody = document.getElementById("interpreter-body");
 		const statusEl = document.getElementById("status");
@@ -229,10 +247,14 @@
 			statusEl.textContent = "Waiting for model...";
 
 			try {
+				const payload = { message };
+				if (manualToggle.checked) {
+					payload.agent = agentSelect.value;
+				}
 				const res = await fetch("/chat", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ message, agent: agentSelect.value })
+					body: JSON.stringify(payload)
 				});
 				const data = await res.json();
 
@@ -274,6 +296,27 @@
 
 		sendBtn.addEventListener("click", sendMessage);
 		clearBtn.addEventListener("click", clearHistory);
+
+		manualToggle.addEventListener("change", async () => {
+			agentSelect.disabled = !manualToggle.checked;
+			if (manualToggle.checked) {
+				const label = agentSelect.options[agentSelect.selectedIndex].text;
+				statusEl.textContent = "Manual mode: " + label + " — clearing history...";
+				await clearHistory();
+				statusEl.textContent = "Manual mode: " + label + ".";
+			} else {
+				statusEl.textContent = "Auto mode (router) — clearing history...";
+				await clearHistory();
+				statusEl.textContent = "Auto mode (router picks the agent).";
+			}
+			setTimeout(() => {
+				if (statusEl.textContent.indexOf("Manual mode") === 0 ||
+					statusEl.textContent.indexOf("Auto mode") === 0) {
+					statusEl.textContent = "";
+				}
+			}, 2500);
+			inputEl.focus();
+		});
 
 		agentSelect.addEventListener("change", async () => {
 			const label = agentSelect.options[agentSelect.selectedIndex].text;

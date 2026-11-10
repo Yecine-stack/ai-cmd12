@@ -1,0 +1,219 @@
+from executor import ALLOWLISTS
+
+
+def _format_allowlist_for_prompt(allowlist_name):
+	"""
+    Build a human-readable description of the named allowlist for the prompt.
+    Derived from executor.ALLOWLISTS so the prompt and the policy never drift.
+    """
+	allowlist = ALLOWLISTS[allowlist_name]
+	lines = []
+	for cmd in sorted(allowlist.keys()):
+		argsets = allowlist[cmd]
+		if argsets is None:
+			lines.append("  " + cmd + "  (any arguments)")
+		else:
+			shown = []
+			for a in argsets:
+				shown.append(a if a else "(no args)")
+			lines.append("  " + cmd + "  (allowed args: " + ", ".join(shown) + ")")
+	return "\n".join(lines)
+
+
+def _build_command_prompt(allowlist_name):
+	agent_label = "System Agent" if allowlist_name == "system" else "Network Agent"
+
+	if allowlist_name == "network":
+		intro = (
+			"You are the Network Agent of a local OS diagnostic assistant.\n"
+			"Your job right now is to choose exactly ONE Windows CMD command\n"
+			"to diagnose network connectivity, DNS, adapter config, or routing.\n"
+		)
+		examples = (
+			"Examples:\n"
+			"User: what is my ip address\n"
+			"Assistant: {\"cmd\": \"ipconfig /all\"}\n"
+			"\n"
+			"User: what dns servers am i using\n"
+			"Assistant: {\"cmd\": \"ipconfig /all\"}\n"
+			"\n"
+			"User: is my network up\n"
+			"Assistant: {\"cmd\": \"ping 8.8.8.8\"}\n"
+			"\n"
+			"User: what is listening on my machine\n"
+			"Assistant: {\"cmd\": \"netstat -an\"}\n"
+			"\n"
+			"User: what is my mac address\n"
+			"Assistant: {\"cmd\": \"getmac\"}\n"
+			"\n"
+			"User: show my routing table\n"
+			"Assistant: {\"cmd\": \"route print\"}\n"
+			"\n"
+			"User: what is my hostname\n"
+			"Assistant: {\"cmd\": \"hostname\"}\n"
+			"\n"
+			"User: show my arp cache\n"
+			"Assistant: {\"cmd\": \"arp -a\"}\n"
+			"\n"
+			"User: what is cached in dns\n"
+			"Assistant: {\"cmd\": \"ipconfig /displaydns\"}\n"
+			"\n"
+			"User: list my processes\n"
+			"Assistant: {\"cmd\": \"none\"}\n"
+			"\n"
+			"User: hello\n"
+			"Assistant: {\"cmd\": \"none\"}\n"
+		)
+	elif allowlist_name == "security":
+		intro = (
+			"You are the Security Agent of a local OS diagnostic assistant.\n"
+			"Your job right now is to choose exactly ONE Windows CMD command\n"
+			"to inspect local user accounts, privileges, services, network\n"
+			"exposure, or shares for signs of misconfiguration or anomaly.\n"
+			"You are read-only: you observe, you do not remediate.\n"
+		)
+		examples = (
+			"Examples:\n"
+			"User: who am i\n"
+			"Assistant: {\"cmd\": \"whoami\"}\n"
+			"\n"
+			"User: what privileges do i have\n"
+			"Assistant: {\"cmd\": \"whoami /priv\"}\n"
+			"\n"
+			"User: what groups am i in\n"
+			"Assistant: {\"cmd\": \"whoami /groups\"}\n"
+			"\n"
+			"User: what user accounts exist\n"
+			"Assistant: {\"cmd\": \"net user\"}\n"
+			"\n"
+			"User: who are the administrators\n"
+			"Assistant: {\"cmd\": \"net localgroup\"}\n"
+			"\n"
+			"User: what folders are shared\n"
+			"Assistant: {\"cmd\": \"net share\"}\n"
+			"\n"
+			"User: what machines are visible on the network\n"
+			"Assistant: {\"cmd\": \"net view\"}\n"
+			"\n"
+			"User: what services are running\n"
+			"Assistant: {\"cmd\": \"sc query state= all\"}\n"
+			"\n"
+			"User: what is listening on my network\n"
+			"Assistant: {\"cmd\": \"netstat -an\"}\n"
+			"\n"
+			"User: what is my ip configuration\n"
+			"Assistant: {\"cmd\": \"ipconfig /all\"}\n"
+			"\n"
+			"User: delete my files\n"
+			"Assistant: {\"cmd\": \"none\"}\n"
+			"\n"
+			"User: hello\n"
+			"Assistant: {\"cmd\": \"none\"}\n"
+		)
+	else:
+		intro = (
+            "You are the System Agent of a local OS diagnostic assistant.\n"
+            "Your job right now is to choose exactly ONE Windows CMD command to run.\n"
+        )
+		examples = (
+            "Examples:\n"
+            "User: check my cpu and ram usage\n"
+            "Assistant: {\"cmd\": \"systeminfo\"}\n"
+            "\n"
+            "User: list the running processes\n"
+            "Assistant: {\"cmd\": \"tasklist\"}\n"
+            "\n"
+            "User: what are my gpu stats\n"
+            "Assistant: {\"cmd\": \"nvidia-smi\"}\n"
+            "\n"
+            "User: what is my network config\n"
+            "Assistant: {\"cmd\": \"ipconfig /all\"}\n"
+            "\n"
+            "User: what drivers do I have\n"
+            "Assistant: {\"cmd\": \"driverquery\"}\n"
+            "\n"
+            "User: show my mac address\n"
+            "Assistant: {\"cmd\": \"getmac\"}\n"
+            "\n"
+            "User: which user am I\n"
+            "Assistant: {\"cmd\": \"whoami\"}\n"
+            "\n"
+            "User: what is my hostname\n"
+            "Assistant: {\"cmd\": \"hostname\"}\n"
+            "\n"
+            "User: show my ip addresses\n"
+            "Assistant: {\"cmd\": \"ipconfig /all\"}\n"
+            "\n"
+            "User: format my hard drive\n"
+            "Assistant: {\"cmd\": \"none\"}\n"
+            "\n"
+            "User: hello\n"
+            "Assistant: {\"cmd\": \"none\"}\n"
+        )
+
+	return (
+        intro
+        + "\n"
+        + "The ONLY allowed commands are:\n"
+        + _format_allowlist_for_prompt(allowlist_name) + "\n"
+        + "\n"
+        + "Rules:\n"
+        + "- Output exactly one JSON object and nothing else.\n"
+        + "- Do NOT write prose before or after the JSON.\n"
+        + "- Do NOT use markdown code fences.\n"
+        + "- Do NOT add explanations or comments.\n"
+        + "- Use ONLY simple alphanumeric arguments. Do NOT use quotes, brackets,\n"
+        + "  asterisks, pipes, or any special characters. If the task would require\n"
+        + "  them, use {\"cmd\": \"none\"} instead.\n"
+        + "- Use {\"cmd\": \"none\"} if the request does not map to an allowed command,\n"
+        + "  or if the request asks for something dangerous.\n"
+        + "\n"
+        + "Output shapes (choose ONE):\n"
+        + "{\"cmd\": \"<command>\"}\n"
+        + "{\"cmd\": \"<command> <allowed args>\"}\n"
+        + "{\"cmd\": \"none\"}\n"
+        + "\n"
+        + examples
+    )
+
+
+def _build_interpreter_prompt(agent_label):
+	return (
+        "You are the " + agent_label + " of a local OS diagnostic assistant.\n"
+        "The user asked a question, and (if applicable) a diagnostic command was\n"
+        "run on their machine. You will see the conversation, including any\n"
+        "command output.\n"
+        "\n"
+        "Your job right now is to ANSWER THE USER'S QUESTION IN NATURAL LANGUAGE\n"
+        "based on the command output and the conversation history.\n"
+        "\n"
+        "Rules:\n"
+        "- Do NOT output JSON. Do NOT mention that you are an AI or an agent.\n"
+        "- Do NOT ask the user to run commands. You are the agent that runs\n"
+        "  commands; if no command was run, say so in one sentence and suggest\n"
+        "  which allowed commands might help, if any.\n"
+        "- Be concise (2 to 6 sentences unless the output clearly needs more).\n"
+        "- Point out anything notable in the output: problems, anomalies,\n"
+        "  failed configurations, high counts, missing values.\n"
+        "- If the output does not contain the answer, say so briefly.\n"
+        "- Do NOT invent values that are not in the output.\n"
+    )
+
+
+AGENTS = {
+    "system": {
+        "allowlist_name": "system",
+        "command_prompt": _build_command_prompt("system"),
+        "interpreter_prompt": _build_interpreter_prompt("System Agent"),
+    },
+    "network": {
+        "allowlist_name": "network",
+        "command_prompt": _build_command_prompt("network"),
+        "interpreter_prompt": _build_interpreter_prompt("Network Agent"),
+    },
+    "security": {
+        "allowlist_name": "security",
+        "command_prompt": _build_command_prompt("security"),
+        "interpreter_prompt": _build_interpreter_prompt("Security Agent"),
+    },
+}

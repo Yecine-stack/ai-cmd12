@@ -113,21 +113,21 @@ def _truncate(text, limit=MAX_OUTPUT_CHARS):
 	return text[:limit] + "\n... [truncated, total " + str(len(text)) + " chars]"
 
 
-def execute_command(cmd_json, allowlist_name):
+def execute_command(cmd_json, allowlist_name, bypass_allowlist=False):
 	"""
-    Execute a single command described by a parsed JSON dict, validated
-    against the named allowlist.
+    Execute a single command described by a parsed JSON dict.
+
+    When bypass_allowlist is False (the normal case), the command is
+    validated against the named allowlist. Commands not in the allowlist
+    return a needs_confirmation result instead of being rejected outright.
+
+    When bypass_allowlist is True, the allowlist check is skipped entirely.
+    This is ONLY used by the /confirm endpoint after the user has explicitly
+    approved a command. Never call this with bypass_allowlist=True from
+    anywhere the user has not just clicked "Allow".
 
     Input:  {"cmd": "tasklist"}  or  {"cmd": "ipconfig /all"}  or  {"cmd": "none"}
-    Output: a result dict:
-        {
-            "ok": bool,
-            "rejected": bool,
-            "command": str or None,
-            "output": str or None,
-            "error": str or None,
-            "duration_s": float,
-        }
+    Output: a result dict. See the return statements for the shape.
 
     This function never raises. It always returns a result dict.
     """
@@ -162,19 +162,39 @@ def execute_command(cmd_json, allowlist_name):
 	args = parts[1:]
 	args_str = " ".join(args).strip()
 
-	if base not in allowlist:
-		return _reject("command not in allowlist '" + allowlist_name + "': " + base, cmd_string)
+	if bypass_allowlist:
+		# User has explicitly approved this command via /confirm.
+		# Skip allowlist checks entirely. Still run the special-character
+		# filter below, because it protects against shell-syntax confusion.
+		pass
+	else:
+		if base not in allowlist:
+			return {
+                "ok": False,
+                "rejected": False,
+                "needs_confirmation": True,
+                "command": cmd_string,
+                "output": None,
+                "error": None,
+                "duration_s": 0.0,
+            }
 
-	allowed = allowlist[base]
-	if allowed is not None:
-		if args_str not in allowed:
-			return _reject(
-                "args not allowed for " + base + " in allowlist '" + allowlist_name + "': " + (args_str if args_str else "(none)"),
-                cmd_string,
-            )
+		allowed = allowlist[base]
+		if allowed is not None:
+			if args_str not in allowed:
+				return {
+                    "ok": False,
+                    "rejected": False,
+                    "needs_confirmation": True,
+                    "command": cmd_string,
+                    "output": None,
+                    "error": None,
+                    "duration_s": 0.0,
+                }
 
-	# Global special-character check. Runs after allowlist so that a request
-	# for an allowed command with forbidden chars gets a specific error.
+	# Global special-character check. Always a hard reject, never a
+	# confirmation prompt: shell-syntax characters indicate the model is
+	# confused about CMD, not that the user needs to approve something.
 	if not SAFE_CHARS_PATTERN.fullmatch(cmd_string):
 		return _reject("special characters not allowed", cmd_string)
 

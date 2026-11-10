@@ -207,7 +207,7 @@
 			if (result.rejected) {
 				const span = document.createElement("span");
 				span.className = "marker-rejected";
-				span.textContent = "[REJECTED by allowlist] " + (result.command || "");
+				span.textContent = "[DENIED] " + (result.command || "");
 				executorBody.appendChild(span);
 				return;
 			}
@@ -232,6 +232,145 @@
 			body.textContent = result.output || (result.error || "(no output)");
 			if (!result.ok) body.className = "marker-error";
 			executorBody.appendChild(body);
+		}
+
+		function renderConfirmationPrompt(data) {
+			executorBody.textContent = "";
+			executorBody.className = "panel-body";
+
+			const title = document.createElement("div");
+			title.className = "meta";
+			title.style.fontWeight = "600";
+			title.style.color = "#111";
+			title.textContent = "Allow this command to run?";
+			executorBody.appendChild(title);
+
+			const code = document.createElement("div");
+			code.style.padding = "10px";
+			code.style.margin = "8px 0";
+			code.style.background = "#f3f4f6";
+			code.style.border = "1px solid #ddd";
+			code.style.borderRadius = "4px";
+			code.style.fontFamily = "ui-monospace, monospace";
+			code.style.whiteSpace = "pre-wrap";
+			code.style.wordBreak = "break-all";
+			code.textContent = data.command;
+			executorBody.appendChild(code);
+
+			const info = document.createElement("div");
+			info.className = "meta";
+			info.textContent = "This command is not in the " + data.agent +
+								" allowlist. It will run only this once if you allow it.";
+			executorBody.appendChild(info);
+
+			const countdown = document.createElement("div");
+			countdown.className = "meta";
+			countdown.textContent = "Auto-deny in " + data.ttl_seconds + "s.";
+			executorBody.appendChild(countdown);
+
+			const btnRow = document.createElement("div");
+			btnRow.style.marginTop = "10px";
+			btnRow.style.display = "flex";
+			btnRow.style.gap = "10px";
+
+			const allowBtn = document.createElement("button");
+			allowBtn.textContent = "Allow once";
+			allowBtn.style.padding = "8px 18px";
+			allowBtn.style.background = "#dc2626";
+			allowBtn.style.color = "white";
+			allowBtn.style.border = "none";
+			allowBtn.style.borderRadius = "6px";
+			allowBtn.style.cursor = "pointer";
+
+			const denyBtn = document.createElement("button");
+			denyBtn.textContent = "Deny";
+			denyBtn.style.padding = "8px 18px";
+			denyBtn.style.background = "#374151";
+			denyBtn.style.color = "white";
+			denyBtn.style.border = "none";
+			denyBtn.style.borderRadius = "6px";
+			denyBtn.style.cursor = "pointer";
+
+			btnRow.appendChild(allowBtn);
+			btnRow.appendChild(denyBtn);
+			executorBody.appendChild(btnRow);
+
+			let remaining = data.ttl_seconds;
+			const timer = setInterval(() => {
+				remaining -= 1;
+				if (remaining <= 0) {
+					clearInterval(timer);
+				} else {
+					countdown.textContent = "Auto-deny in " + remaining + "s.";
+				}
+			}, 1000);
+
+			const timeoutHandle = setTimeout(() => {
+				clearInterval(timer);
+				allowBtn.disabled = true;
+				denyBtn.disabled = true;
+				submitConfirmation(data.nonce, "deny");
+			}, data.ttl_seconds * 1000);
+
+			allowBtn.addEventListener("click", () => {
+				clearTimeout(timeoutHandle);
+				clearInterval(timer);
+				allowBtn.disabled = true;
+				denyBtn.disabled = true;
+				submitConfirmation(data.nonce, "allow");
+			});
+
+			denyBtn.addEventListener("click", () => {
+				clearTimeout(timeoutHandle);
+				clearInterval(timer);
+				allowBtn.disabled = true;
+				denyBtn.disabled = true;
+				submitConfirmation(data.nonce, "deny");
+			});
+
+			sendBtn.disabled = true;
+		}
+
+		async function submitConfirmation(nonce, decision) {
+			statusEl.textContent = (decision === "allow")
+				? "Running approved command..."
+				: "Recording denial...";
+
+			try {
+				const res = await fetch("/confirm", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ nonce, decision })
+				});
+				const data = await res.json();
+
+				if (data.type === "error") {
+					executorBody.textContent = "[error] " + (data.message || "unknown");
+					executorBody.className = "panel-body marker-error";
+					interpreterBody.textContent = "";
+					return;
+				}
+
+				if (decision === "deny") {
+					executorBody.textContent = "";
+					executorBody.className = "panel-body";
+					const span = document.createElement("span");
+					span.className = "marker-rejected";
+					span.textContent = "[DENIED by user] " + (data.executor_result.command || "");
+					executorBody.appendChild(span);
+				} else {
+					renderExecutor(data.executor_result);
+				}
+
+				renderInterpretation(data.interpretation);
+			} catch (err) {
+				executorBody.textContent = "[network error] " + err.message;
+				executorBody.className = "panel-body marker-error";
+			} finally {
+				sendBtn.disabled = false;
+				statusEl.textContent = "";
+				inputEl.focus();
+			}
 		}
 
 		function renderInterpretation(text) {
@@ -262,6 +401,13 @@
 					executorBody.textContent = "[error] " + (data.message || "unknown");
 					executorBody.className = "panel-body marker-error";
 					interpreterBody.textContent = "";
+					return;
+				}
+
+				if (data.type === "needs_confirmation") {
+					interpreterBody.textContent = "";
+					renderConfirmationPrompt(data);
+					inputEl.value = "";
 					return;
 				}
 

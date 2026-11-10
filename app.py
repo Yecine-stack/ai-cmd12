@@ -1,5 +1,7 @@
 import json
 import re
+import time
+import uuid
 from datetime import datetime
 
 from flask import Flask, request, jsonify, render_template
@@ -29,6 +31,12 @@ LOG_PATH = "agent_" + datetime.now().strftime("%Y%m%d_%H%M%S") + ".jsonl"
 # All of these fields are strings so they can be replayed into Ollama's
 # message list verbatim. Turns are appended after both model calls complete.
 CONVERSATION = []
+
+# Pending user-approved commands. Key is a UUID nonce, value is
+# {"command": str, "agent": str, "allowlist_name": str, "expires_at": float}.
+# Entries are single-use and expire after PENDING_TTL seconds.
+PENDING = {}
+PENDING_TTL = 60
 
 
 def parse_json_lenient(raw):
@@ -113,6 +121,14 @@ def trim_history():
 		CONVERSATION.pop(0)
 
 
+def _cleanup_pending():
+	"""Drop expired PENDING entries. Called opportunistically."""
+	now = time.time()
+	expired = [k for k, v in PENDING.items() if v["expires_at"] < now]
+	for k in expired:
+		PENDING.pop(k, None)
+
+
 @app.route("/")
 def index():
 	return render_template("index.html")
@@ -168,19 +184,59 @@ def chat():
 	# ---- Execute the command (allowlist enforced inside executor) ----
 	if parsed is None:
 		executor_result = {
-            "ok": False,
-            "rejected": False,
-            "command": None,
-            "output": None,
-            "error": "parse_error: " + method,
-            "duration_s": 0.0,
-        }
+			"ok": False,
+			"rejected": False,
+			"needs_confirmation": False,
+			"command": None,
+			"output": None,
+			"error": "parse_error: " + method,
+			"duration_s": 0.0,
+		}
 		tool_output = ""
 		cmd_name = ""
 	else:
 		executor_result = execute_command(parsed, agent["allowlist_name"])
-		tool_output = executor_result["output"] or ""
-		cmd_name = executor_result["command"] or ""
+		tool_output = executor_result.get("output") or ""
+		cmd_name = executor_result.get("command") or ""
+
+	# ---- Confirmation path: do NOT run the interpreter yet ----
+	if executor_result.get("needs_confirmation"):
+		_cleanup_pending()
+		nonce = uuid.uuid4().hex
+		PENDING[nonce] = {
+			"command": executor_result["command"],
+			"agent": agent_name,
+			"allowlist_name": agent["allowlist_name"],
+			"user_message": user_message,
+			"expires_at": time.time() + PENDING_TTL,
+		}
+
+		log_entry({
+			"time": datetime.now().isoformat(),
+			"agent": agent_name,
+			"routing_mode": routing_mode,
+			"router_fallback": router_fallback,
+			"user": user_message,
+			"command_raw": command_raw,
+			"parse_method": method,
+			"executor": {
+				"needs_confirmation": True,
+				"command": executor_result["command"],
+			},
+			"interpretation": None,
+			"confirmation": "pending",
+		})
+
+		return jsonify({
+			"type": "needs_confirmation",
+			"command": executor_result["command"],
+			"nonce": nonce,
+			"ttl_seconds": PENDING_TTL,
+			"agent": agent_name,
+			"routing_mode": routing_mode,
+			"router_fallback": router_fallback,
+			"raw_command": command_raw,
+		})
 
 	# ---- Call 2: interpret ----
 	# Build the same conversation, then append the current user turn
@@ -240,21 +296,148 @@ def chat():
     })
 
 	return jsonify({
-        "executor_result": {
-            "ok": executor_result["ok"],
-            "rejected": executor_result["rejected"],
-            "command": executor_result["command"],
-            "output": executor_result["output"],
-            "error": executor_result["error"],
-            "duration_s": executor_result["duration_s"],
-        },
-        "interpretation": interpretation,
-        "parse_method": method,
-        "raw_command": command_raw,
-        "agent": agent_name,
-        "routing_mode": routing_mode,
-        "router_fallback": router_fallback,
-    })
+		"type": "executor_result",
+		"executor_result": {
+			"ok": executor_result["ok"],
+			"rejected": executor_result["rejected"],
+			"needs_confirmation": False,
+			"command": executor_result["command"],
+			"output": executor_result["output"],
+			"error": executor_result["error"],
+			"duration_s": executor_result["duration_s"],
+		},
+		"interpretation": interpretation,
+		"parse_method": method,
+		"raw_command": command_raw,
+		"agent": agent_name,
+		"routing_mode": routing_mode,
+		"router_fallback": router_fallback,
+	})
+
+
+@app.route("/confirm", methods=["POST"])
+def confirm():
+	data = request.get_json(silent=True) or {}
+	nonce = (data.get("nonce") or "").strip()
+	decision = (data.get("decision") or "").strip().lower()
+
+	if not nonce or decision not in ("allow", "deny"):
+		return jsonify({"type": "error", "message": "invalid nonce or decision"}), 400
+
+	_cleanup_pending()
+	entry = PENDING.pop(nonce, None)
+
+	if entry is None:
+		return jsonify({"type": "error", "message": "confirmation expired or invalid"}), 400
+
+	agent_name = entry["agent"]
+	allowlist_name = entry["allowlist_name"]
+	user_message = entry["user_message"]
+	command_string = entry["command"]
+
+	if agent_name not in AGENTS:
+		return jsonify({"type": "error", "message": "unknown agent: " + agent_name}), 400
+
+	agent = AGENTS[agent_name]
+
+	# ---- Build the interpretation context based on the decision ----
+	messages_for_interpret = build_messages(agent["interpreter_prompt"])
+	messages_for_interpret.append({"role": "user", "content": user_message})
+
+	if decision == "deny":
+		executor_result = {
+			"ok": False,
+			"rejected": True,
+			"needs_confirmation": False,
+			"command": command_string,
+			"output": None,
+			"error": "denied by user",
+			"duration_s": 0.0,
+		}
+		tool_output = ""
+		cmd_name = command_string
+		messages_for_interpret.append({
+			"role": "user",
+			"content": "[the requested command was denied by the user and did not run: "
+					+ command_string + "]",
+		})
+	else:
+		# User approved. Run the command with bypass_allowlist=True.
+		executor_result = execute_command(
+			{"cmd": command_string},
+			allowlist_name,
+			bypass_allowlist=True,
+		)
+		tool_output = executor_result.get("output") or ""
+		cmd_name = executor_result.get("command") or command_string
+
+		if executor_result.get("error") and not executor_result.get("ok"):
+			messages_for_interpret.append({
+				"role": "user",
+				"content": "TOOL OUTPUT (" + cmd_name + ") [user-approved, error]:\n"
+						+ (executor_result.get("error") or "") + "\n"
+						+ (tool_output or ""),
+			})
+		else:
+			messages_for_interpret.append({
+				"role": "user",
+				"content": "TOOL OUTPUT (" + cmd_name + ") [user-approved]:\n" + tool_output,
+			})
+
+	try:
+		interpretation = call_model(messages_for_interpret)
+	except Exception as e:
+		interpretation = "[interpreter failed: " + str(e) + "]"
+
+	CONVERSATION.append({
+		"user": user_message,
+		"cmd_json": json.dumps({"cmd": command_string}),
+		"cmd_name": cmd_name,
+		"tool_output": tool_output,
+		"interpretation": interpretation,
+	})
+	trim_history()
+
+	log_entry({
+		"time": datetime.now().isoformat(),
+		"agent": agent_name,
+		"routing_mode": "manual",
+		"router_fallback": False,
+		"user": user_message,
+		"command_raw": json.dumps({"cmd": command_string}),
+		"parse_method": "confirmation",
+		"executor": {
+			"ok": executor_result.get("ok", False),
+			"rejected": executor_result.get("rejected", False),
+			"needs_confirmation": False,
+			"command": cmd_name,
+			"error": executor_result.get("error"),
+			"duration_s": executor_result.get("duration_s", 0.0),
+			"output_len": len(tool_output),
+		},
+		"interpretation": interpretation,
+		"confirmation": decision,
+	})
+
+	return jsonify({
+		"type": "executor_result",
+		"executor_result": {
+			"ok": executor_result.get("ok", False),
+			"rejected": executor_result.get("rejected", False),
+			"needs_confirmation": False,
+			"command": cmd_name,
+			"output": executor_result.get("output"),
+			"error": executor_result.get("error"),
+			"duration_s": executor_result.get("duration_s", 0.0),
+		},
+		"interpretation": interpretation,
+		"parse_method": "confirmation",
+		"raw_command": json.dumps({"cmd": command_string}),
+		"agent": agent_name,
+		"routing_mode": "manual",
+		"router_fallback": False,
+		"confirmation": decision,
+	})
 
 
 if __name__ == "__main__":

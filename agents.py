@@ -197,6 +197,10 @@ def _build_interpreter_prompt(agent_label):
         "  failed configurations, high counts, missing values.\n"
         "- If the output does not contain the answer, say so briefly.\n"
         "- Do NOT invent values that are not in the output.\n"
+        "- If a command was denied by the user, explain that it was not run\n"
+        "  and suggest an alternative approach using available commands.\n"
+        "- If a command was approved by the user and then ran, explain what\n"
+        "  it did and whether it can be undone.\n"
     )
 
 
