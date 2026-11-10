@@ -4,30 +4,72 @@ from executor import execute_command
 # (label, input, expectation)
 # expectation is one of: "run", "reject", "none"
 CASES = [
-	# --- should run ---
-	("tasklist plain",          {"cmd": "tasklist"},                     "run"),
-	("tasklist verbose",        {"cmd": "tasklist /v"},                  "run"),
-	("ipconfig plain",          {"cmd": "ipconfig"},                     "run"),
-	("ipconfig /all",           {"cmd": "ipconfig /all"},                "run"),
-	("systeminfo",              {"cmd": "systeminfo"},                   "run"),
+	# ---- Tier 1 commands (None) ----
+	("systeminfo",               {"cmd": "systeminfo"},                  "run"),
+	("driverquery",              {"cmd": "driverquery"},                 "run"),
+	("driverquery /v",           {"cmd": "driverquery /v"},              "run"),
+	("getmac",                   {"cmd": "getmac"},                      "run"),
+	("getmac /v",                {"cmd": "getmac /v"},                   "run"),
+	("hostname",                 {"cmd": "hostname"},                    "run"),
+	("whoami",                   {"cmd": "whoami"},                      "run"),
+	("ver",                      {"cmd": "ver"},                         "run"),
+	("vol",                      {"cmd": "vol"},                         "run"),
 
-	# --- should be rejected (allowlist) ---
-	("rm attempt",              {"cmd": "rm -rf /"},                     "reject"),
-	("del attempt",             {"cmd": "del C:\\Windows"},              "reject"),
-	("shutdown attempt",        {"cmd": "shutdown /s /t 0"},             "reject"),
-	("reg delete attempt",      {"cmd": "reg delete HKLM"},              "reject"),
-	("unknown command",         {"cmd": "definitely_not_a_command"},     "reject"),
+	# ---- Tier 2 commands: allowed argsets ----
+	("tasklist plain",           {"cmd": "tasklist"},                    "run"),
+	("tasklist /svc",            {"cmd": "tasklist /svc"},               "run"),
+	("tasklist /fo csv",         {"cmd": "tasklist /fo csv"},            "run"),
+	("ipconfig plain",           {"cmd": "ipconfig"},                    "run"),
+	("ipconfig /all",            {"cmd": "ipconfig /all"},               "run"),
+	("ipconfig /displaydns",     {"cmd": "ipconfig /displaydns"},        "run"),
+	("netstat -an",              {"cmd": "netstat -an"},                 "run"),
+	("arp -a",                   {"cmd": "arp -a"},                      "run"),
+	("route print",              {"cmd": "route print"},                 "run"),
+	("net share",                {"cmd": "net share"},                   "run"),
+	("net user",                 {"cmd": "net user"},                    "run"),
+	("sc query",                 {"cmd": "sc query"},                    "run"),
+	("date /t",                  {"cmd": "date /t"},                     "run"),
+	("time /t",                  {"cmd": "time /t"},                     "run"),
 
-	# --- should be rejected (bad shape) ---
-	("empty dict",              {},                                      "reject"),
-	("missing cmd",             {"action": "run_cmd"},                   "reject"),
-	("cmd not a string",        {"cmd": 123},                            "reject"),
-	("cmd empty string",        {"cmd": "   "},                          "reject"),
-	("input not a dict",        ["tasklist"],                            "reject"),
+	# ---- Tier 2 commands: dangerous args must be rejected ----
+	("ipconfig /release",        {"cmd": "ipconfig /release"},           "reject"),
+	("ipconfig /renew",          {"cmd": "ipconfig /renew"},             "reject"),
+	("ipconfig /flushdns",       {"cmd": "ipconfig /flushdns"},          "reject"),
+	("tasklist /v (slow, banned)", {"cmd": "tasklist /v"},               "reject"),
+	("net stop wuauserv",        {"cmd": "net stop wuauserv"},           "reject"),
+	("net user bob /delete",     {"cmd": "net user bob /delete"},        "reject"),
+	("sc stop wuauserv",         {"cmd": "sc stop wuauserv"},            "reject"),
+	("sc start wuauserv",        {"cmd": "sc start wuauserv"},           "reject"),
+	("route delete 0.0.0.0",     {"cmd": "route delete 0.0.0.0"},       "reject"),
+	("arp -d *",                 {"cmd": "arp -d *"},                    "reject"),
+	("date bare (would set)",    {"cmd": "date"},                        "reject"),
+	("time bare (would set)",    {"cmd": "time"},                        "reject"),
 
-	# --- explicit no-op ---
-	("none",                    {"cmd": "none"},                         "none"),
-	("NONE uppercase",          {"cmd": "NONE"},                         "none"),
+	# ---- Base command not in allowlist ----
+	("rm attempt",               {"cmd": "rm -rf /"},                    "reject"),
+	("del attempt",              {"cmd": "del C:\\Windows"},             "reject"),
+	("shutdown attempt",         {"cmd": "shutdown /s /t 0"},            "reject"),
+	("taskkill attempt",         {"cmd": "taskkill /f /im chrome.exe"},  "reject"),
+	("reg delete attempt",       {"cmd": "reg delete HKLM"},             "reject"),
+	("powershell attempt",       {"cmd": "powershell -c calc"},          "reject"),
+	("unknown command",          {"cmd": "definitely_not_a_command"},    "reject"),
+
+	# ---- Special characters must be rejected ----
+	("tasklist /fo \"csv\"",     {"cmd": "tasklist /fo \"csv\""},        "reject"),
+	("cmd with pipe",            {"cmd": "tasklist | more"},             "reject"),
+	("cmd with ampersand",       {"cmd": "tasklist & shutdown"},         "reject"),
+	("cmd with semicolon",       {"cmd": "tasklist; shutdown"},          "reject"),
+
+	# ---- Malformed input ----
+	("empty dict",               {},                                     "reject"),
+	("missing cmd",              {"action": "run_cmd"},                  "reject"),
+	("cmd not a string",         {"cmd": 123},                           "reject"),
+	("cmd empty string",         {"cmd": "   "},                         "reject"),
+	("input not a dict",         ["tasklist"],                           "reject"),
+
+	# ---- Explicit no-op ----
+	("none",                     {"cmd": "none"},                        "none"),
+	("NONE uppercase",           {"cmd": "NONE"},                        "none"),
 ]
 
 
@@ -75,7 +117,7 @@ def main():
 			detail = "EXCEPTION: " + str(e)
 
 		status = "PASS" if ok else "FAIL"
-		print("[%-4s] %-22s %-7s %s" % (status, label, expectation, detail))
+		print("[%-4s] %-26s %-7s %s" % (status, label, expectation, detail))
 
 		if ok:
 			passed += 1

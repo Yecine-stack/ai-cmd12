@@ -1,13 +1,62 @@
+import re
 import subprocess
 import time
 
 
-# Single allowlist. Only these base commands may be executed.
-# Arguments after the base command are permitted.
-ALLOWED_COMMANDS = {"tasklist", "ipconfig", "systeminfo"}
+# Safety rule: read-only commands only.
+#
+# Tier 1 (None): every possible argument is read-only, so any args are allowed.
+# Tier 2 (list): the command has safe and unsafe modes, so only these exact
+#                argument strings are permitted. Case-sensitive on purpose:
+#                Windows command flags are case-sensitive in practice.
+#
+# If a command is not listed here, it is rejected.
+#
+# Deliberately excluded (state-changing or escape hatches):
+#   shutdown, restart, logoff, taskkill, del, erase, rd, rmdir, md, mkdir,
+#   copy, move, xcopy, robocopy, reg add/delete/import, net stop/start,
+#   sc stop/start/config/create/delete, format, diskpart, chkdsk /f,
+#   sfc /scannow, wevtutil cl, powershell, cmd /c, wsl, pip, npm, git,
+#   curl, wget, attrib, icacls, takeown, wmic.
+
+ALLOWED_COMMANDS = {
+	# ---- Tier 1: every argument is read-only ----
+	"systeminfo":  None,
+	"driverquery": None,
+	"getmac":      None,
+	"hostname":    None,
+	"whoami":      None,
+	"ver":         None,
+	"vol":         None,
+	# nvidia-smi: read-only GPU diagnostics (name, memory, temp, utilization).
+	# Requires an NVIDIA GPU and driver. On systems without one, the executor
+	# returns FileNotFoundError as a normal error result.
+	"nvidia-smi":  None,
+
+	# ---- Tier 2: explicit arg whitelists (unsafe args exist) ----
+	# tasklist /v is read-only but very slow; excluded to avoid timeouts.
+	"tasklist":   ["", "/svc", "/fo csv", "/fo list", "/fo table", "/nh"],
+	"ipconfig":   ["", "/all", "/displaydns"],
+	"netstat":    ["-an", "-a", "-n", "-ano", "-s", "-e"],
+	"arp":        ["-a", "-g"],
+	"route":      ["print", "print -4", "print -6"],
+	"net":        ["share", "user", "view", "localgroup", "time", "statistics"],
+	"sc":         ["query", "query state= all", "qc"],
+	"fsutil":     ["fsinfo drives", "fsinfo drive c:", "fsinfo volume c:"],
+	"date":       ["/t"],
+	"time":       ["/t"],
+}
 
 TIMEOUT_SECONDS = 15
 MAX_OUTPUT_CHARS = 4000
+
+# Any character outside this set is rejected before execution.
+# This protects against shell injection and against model escaping bugs.
+SAFE_CHARS_PATTERN = re.compile(r"[a-zA-Z0-9._\-/ ]+")
+
+# "none" is a sentinel, not a real command. Reject it inside the command
+# allowlist but accept it as an explicit no-op.
+NONE_SENTINEL = "none"
 
 
 def _reject(reason, cmd=None):
@@ -33,7 +82,7 @@ def execute_command(cmd_json):
 	"""
 	Execute a single command described by a parsed JSON dict.
 
-	Input:  {"cmd": "tasklist"}  or  {"cmd": "tasklist /v"}  or  {"cmd": "none"}
+	Input:  {"cmd": "tasklist"}  or  {"cmd": "ipconfig /all"}  or  {"cmd": "none"}
 	Output: a result dict:
 		{
 			"ok": bool,
@@ -57,12 +106,12 @@ def execute_command(cmd_json):
 	if not cmd_string:
 		return _reject("empty cmd field")
 
-	# Explicit no-op, used by the model to decline an action.
-	if cmd_string.lower() == "none":
+	# Explicit no-op sentinel.
+	if cmd_string.lower() == NONE_SENTINEL:
 		return {
 			"ok": True,
 			"rejected": False,
-			"command": "none",
+			"command": NONE_SENTINEL,
 			"output": "",
 			"error": None,
 			"duration_s": 0.0,
@@ -71,13 +120,27 @@ def execute_command(cmd_json):
 	parts = cmd_string.split()
 	base = parts[0].lower()
 	args = parts[1:]
+	args_str = " ".join(args).strip()
 
 	if base not in ALLOWED_COMMANDS:
 		return _reject("command not in allowlist: " + base, cmd_string)
 
+	allowed = ALLOWED_COMMANDS[base]
+	if allowed is not None:
+		if args_str not in allowed:
+			return _reject(
+				"args not allowed for " + base + ": " + (args_str if args_str else "(none)"),
+				cmd_string,
+			)
+
+	# Global special-character check. Runs after allowlist so that a request
+	# for an allowed command with forbidden chars gets a specific error.
+	if not SAFE_CHARS_PATTERN.fullmatch(cmd_string):
+		return _reject("special characters not allowed", cmd_string)
+
 	start = time.time()
 	try:
-		# shell=False is mandatory: prevents injection via args like "&", "|".
+		# shell=False is mandatory: prevents injection via "&", "|", etc.
 		completed = subprocess.run(
 			[base] + args,
 			shell=False,

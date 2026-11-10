@@ -12,7 +12,10 @@ Rules:
 - Do NOT use markdown code fences.
 - Do NOT add explanations or comments.
 - Use {"cmd": "none"} if the request does not map to an allowed command,
-  or if the request asks for something dangerous.
+or if the request asks for something dangerous.
+- Use ONLY simple alphanumeric arguments. Do NOT use quotes, brackets,
+asterisks, pipes, or any special characters. If the task would require
+them, use {"cmd": "none"} instead.
 
 Output shapes (choose ONE):
 {"cmd": "tasklist"}
