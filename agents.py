@@ -198,6 +198,39 @@ def _build_command_prompt(allowlist_name):
     )
 
 
+def _build_retry_prompt(agent_label, original_query, previous_attempts):
+    attempts_text = "\n".join(
+        "  Attempt " + str(a["attempt"]) + ":  " + a["command"]
+        for a in previous_attempts
+    )
+    return (
+        "You are the " + agent_label + " of a local OS diagnostic assistant.\n"
+        "\n"
+        "The user asked:\n"
+        "\n"
+        "  \"" + original_query + "\"\n"
+        "\n"
+        "You have already tried these commands, and ALL of them produced\n"
+        "output that was truncated (too large to show in full):\n"
+        "\n"
+        + attempts_text + "\n"
+        "\n"
+        "The truncated output is not visible to you. Propose a SINGLE new\n"
+        "command that will produce the same KIND of information with LESS\n"
+        "output than any of the previous attempts.\n"
+        "\n"
+        "Try a different approach:\n"
+        "- Use a more specific filter flag\n"
+        "- Use a different command that outputs less\n"
+        "- Combine filters (| findstr /i \"IPv4\" | findstr /v \"virtual\")\n"
+        "\n"
+        "Do NOT repeat any of the commands above.\n"
+        "\n"
+        "Output only JSON:\n"
+        "{\"cmd\": \"<new command>\"}\n"
+    )
+
+
 def _build_interpreter_prompt(agent_label):
 	return (
         "You are the " + agent_label + " of a local OS diagnostic assistant.\n"

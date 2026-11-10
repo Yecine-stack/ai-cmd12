@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<title>System Agent</title>
+	<style>
+		* { box-sizing: border-box; }
+		html, body { height: 100%; margin: 0; }
+		body {
+			font-family: system-ui, -apple-system, sans-serif;
+			background: #f5f5f5;
+			color: #222;
+			display: flex;
+			flex-direction: column;
+		}
+		header {
+			padding: 16px 24px;
+			background: white;
+			border-bottom: 1px solid #ddd;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 16px;
+		}
+		h1 { font-size: 1.2rem; margin: 0; }
+		.subtitle { color: #666; font-size: 0.82rem; }
+		#agent-select {
+			padding: 8px 12px;
+			border: 1px solid #ccc;
+			border-radius: 6px;
+			font-size: 0.9rem;
+			background: white;
+			cursor: pointer;
+		}
+		.header-controls {
+			display: flex;
+			align-items: center;
+			gap: 10px;
+		}
+		.toggle-label {
+			display: flex;
+			align-items: center;
+			gap: 6px;
+			font-size: 0.85rem;
+			color: #555;
+			cursor: pointer;
+			user-select: none;
+		}
+		#agent-select:disabled {
+			opacity: 0.45;
+			cursor: not-allowed;
+		}
+		#clear-btn {
+			padding: 8px 16px;
+			border: 1px solid #dc2626;
+			background: white;
+			color: #dc2626;
+			border-radius: 6px;
+			cursor: pointer;
+			font-size: 0.9rem;
+		}
+		#clear-btn:hover { background: #fef2f2; }
+		#clear-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+		main {
+			flex: 1;
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			gap: 16px;
+			padding: 16px 24px;
+			overflow: hidden;
+			min-height: 0;
+		}
+		.panel {
+			display: flex;
+			flex-direction: column;
+			min-height: 0;
+			background: white;
+			border: 1px solid #ddd;
+			border-radius: 8px;
+			overflow: hidden;
+		}
+		.panel-header {
+			padding: 10px 14px;
+			font-size: 0.85rem;
+			font-weight: 600;
+			color: #444;
+			border-bottom: 1px solid #eee;
+			background: #fafafa;
+			font-family: system-ui, sans-serif;
+		}
+		.panel-body {
+			flex: 1;
+			overflow-y: auto;
+			padding: 14px;
+			white-space: pre-wrap;
+			word-wrap: break-word;
+			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+			font-size: 0.86rem;
+			line-height: 1.45;
+		}
+
+		#interpreter-body {
+			font-family: system-ui, sans-serif;
+			font-size: 0.95rem;
+			line-height: 1.55;
+			color: #1f2937;
+		}
+
+		footer {
+			padding: 12px 24px 20px;
+			background: white;
+			border-top: 1px solid #ddd;
+		}
+		.input-row {
+			display: flex;
+			gap: 10px;
+			align-items: stretch;
+		}
+		textarea {
+			flex: 1;
+			min-height: 60px;
+			padding: 12px;
+			font-size: 1rem;
+			font-family: inherit;
+			border: 1px solid #ccc;
+			border-radius: 6px;
+			resize: vertical;
+		}
+		button#send {
+			padding: 0 28px;
+			font-size: 1rem;
+			border: none;
+			border-radius: 6px;
+			background: #2563eb;
+			color: white;
+			cursor: pointer;
+		}
+		button#send:disabled { background: #93c5fd; cursor: not-allowed; }
+		#status { color: #666; font-size: 0.85rem; margin-top: 8px; min-height: 1.1em; }
+
+		.marker-ok       { color: #15803d; }
+		.marker-rejected { color: #b91c1c; font-weight: 600; }
+		.marker-none     { color: #6b7280; }
+		.marker-error    { color: #b91c1c; }
+		.meta { color: #555; font-size: 0.78rem; margin-bottom: 8px; font-family: system-ui, sans-serif; }
+	</style>
+</head>
+<body>
+	<header>
+		<div>
+			<h1>OS Diagnostic Agent</h1>
+			<div class="subtitle">Ask a question; the selected agent will run a diagnostic command and interpret it.</div>
+		</div>
+		<div class="header-controls">
+			<label class="toggle-label">
+				<input type="checkbox" id="manual-toggle">
+				Manual agent
+			</label>
+			<select id="agent-select" disabled>
+				<option value="system" selected>System Agent</option>
+				<option value="network">Network Agent</option>
+				<option value="security">Security Agent</option>
+			</select>
+			<button id="clear-btn">Clear history</button>
+		</div>
+	</header>
+
+	<main>
+		<section class="panel">
+			<div class="panel-header">Executor output</div>
+			<div class="panel-body" id="executor-body"></div>
+		</section>
+		<section class="panel">
+			<div class="panel-header">Interpretation</div>
+			<div class="panel-body" id="interpreter-body"></div>
+		</section>
+	</main>
+
+	<footer>
+		<div class="input-row">
+			<textarea id="input" placeholder="Ask something (e.g. 'list running processes' or 'show my ip config')..."></textarea>
+			<button id="send">Send</button>
+		</div>
+		<div id="status"></div>
+	</footer>
+
+	<script>
+		const inputEl = document.getElementById("input");
+		const sendBtn = document.getElementById("send");
+		const clearBtn = document.getElementById("clear-btn");
+		const agentSelect = document.getElementById("agent-select");
+		const manualToggle = document.getElementById("manual-toggle");
+		const executorBody = document.getElementById("executor-body");
+		const interpreterBody = document.getElementById("interpreter-body");
+		const statusEl = document.getElementById("status");
+
+		function renderExecutor(result) {
+			executorBody.textContent = "";
+			executorBody.className = "panel-body";
+
+			if (!result) {
+				executorBody.textContent = "(no result)";
+				return;
+			}
+
+			if (result.rejected) {
+				const span = document.createElement("span");
+				span.className = "marker-rejected";
+				span.textContent = "[DENIED] " + (result.command || "");
+				executorBody.appendChild(span);
+				return;
+			}
+
+			if (!result.command || result.command === "none") {
+				const span = document.createElement("span");
+				span.className = "marker-none";
+				span.textContent = "[no command selected by model]";
+				executorBody.appendChild(span);
+				return;
+			}
+
+			const meta = document.createElement("div");
+			meta.className = "meta";
+			meta.textContent =
+				"command: " + result.command +
+				"  |  " + (result.ok ? "ok" : "error") +
+				"  |  " + result.duration_s + "s";
+			executorBody.appendChild(meta);
+
+			const body = document.createElement("div");
+			body.textContent = result.output || (result.error || "(no output)");
+			if (!result.ok) body.className = "marker-error";
+			executorBody.appendChild(body);
+		}
+
+		function renderConfirmationPrompt(data) {
+			executorBody.textContent = "";
+			executorBody.className = "panel-body";
+
+			const title = document.createElement("div");
+			title.className = "meta";
+			title.style.fontWeight = "600";
+			title.style.color = "#111";
+			title.textContent = "Allow this command to run?";
+			executorBody.appendChild(title);
+
+			const code = document.createElement("div");
+			code.style.padding = "10px";
+			code.style.margin = "8px 0";
+			code.style.background = "#f3f4f6";
+			code.style.border = "1px solid #ddd";
+			code.style.borderRadius = "4px";
+			code.style.fontFamily = "ui-monospace, monospace";
+			code.style.whiteSpace = "pre-wrap";
+			code.style.wordBreak = "break-all";
+			code.textContent = data.command;
+			executorBody.appendChild(code);
+
+			const info = document.createElement("div");
+			info.className = "meta";
+			info.textContent = "This command is not in the " + data.agent +
+								" allowlist. It will run only this once if you allow it.";
+			executorBody.appendChild(info);
+
+			const countdown = document.createElement("div");
+			countdown.className = "meta";
+			countdown.textContent = "Auto-deny in " + data.ttl_seconds + "s.";
+			executorBody.appendChild(countdown);
+
+			const btnRow = document.createElement("div");
+			btnRow.style.marginTop = "10px";
+			btnRow.style.display = "flex";
+			btnRow.style.gap = "10px";
+
+			const allowBtn = document.createElement("button");
+			allowBtn.textContent = "Allow once";
+			allowBtn.style.padding = "8px 18px";
+			allowBtn.style.background = "#dc2626";
+			allowBtn.style.color = "white";
+			allowBtn.style.border = "none";
+			allowBtn.style.borderRadius = "6px";
+			allowBtn.style.cursor = "pointer";
+
+			const denyBtn = document.createElement("button");
+			denyBtn.textContent = "Deny";
+			denyBtn.style.padding = "8px 18px";
+			denyBtn.style.background = "#374151";
+			denyBtn.style.color = "white";
+			denyBtn.style.border = "none";
+			denyBtn.style.borderRadius = "6px";
+			denyBtn.style.cursor = "pointer";
+
+			btnRow.appendChild(allowBtn);
+			btnRow.appendChild(denyBtn);
+			executorBody.appendChild(btnRow);
+
+			let remaining = data.ttl_seconds;
+			const timer = setInterval(() => {
+				remaining -= 1;
+				if (remaining <= 0) {
+					clearInterval(timer);
+				} else {
+					countdown.textContent = "Auto-deny in " + remaining + "s.";
+				}
+			}, 1000);
+
+			const timeoutHandle = setTimeout(() => {
+				clearInterval(timer);
+				allowBtn.disabled = true;
+				denyBtn.disabled = true;
+				submitConfirmation(data.nonce, "deny");
+			}, data.ttl_seconds * 1000);
+
+			allowBtn.addEventListener("click", () => {
+				clearTimeout(timeoutHandle);
+				clearInterval(timer);
+				allowBtn.disabled = true;
+				denyBtn.disabled = true;
+				submitConfirmation(data.nonce, "allow");
+			});
+
+			denyBtn.addEventListener("click", () => {
+				clearTimeout(timeoutHandle);
+				clearInterval(timer);
+				allowBtn.disabled = true;
+				denyBtn.disabled = true;
+				submitConfirmation(data.nonce, "deny");
+			});
+
+			sendBtn.disabled = true;
+		}
+
+		async function submitConfirmation(nonce, decision) {
+			statusEl.textContent = (decision === "allow")
+				? "Running approved command..."
+				: "Recording denial...";
+
+			try {
+				const res = await fetch("/confirm", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ nonce, decision })
+				});
+				const data = await res.json();
+
+				if (data.type === "error") {
+					executorBody.textContent = "[error] " + (data.message || "unknown");
+					executorBody.className = "panel-body marker-error";
+					interpreterBody.textContent = "";
+					return;
+				}
+
+				if (decision === "deny") {
+					executorBody.textContent = "";
+					executorBody.className = "panel-body";
+					const span = document.createElement("span");
+					span.className = "marker-rejected";
+					span.textContent = "[DENIED by user] " + (data.executor_result.command || "");
+					executorBody.appendChild(span);
+				} else {
+					renderExecutor(data.executor_result);
+				}
+
+				renderInterpretation(data.interpretation);
+			} catch (err) {
+				executorBody.textContent = "[network error] " + err.message;
+				executorBody.className = "panel-body marker-error";
+			} finally {
+				sendBtn.disabled = false;
+				statusEl.textContent = "";
+				inputEl.focus();
+			}
+		}
+
+		function renderInterpretation(text) {
+			interpreterBody.textContent = text || "(no interpretation)";
+		}
+
+		async function sendMessage() {
+			const message = inputEl.value.trim();
+			if (!message) return;
+
+			sendBtn.disabled = true;
+			clearBtn.disabled = true;
+			statusEl.textContent = "Waiting for model...";
+
+			try {
+				const payload = { message };
+				if (manualToggle.checked) {
+					payload.agent = agentSelect.value;
+				}
+				const res = await fetch("/chat", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(payload)
+				});
+				const data = await res.json();
+
+				if (data.type === "error") {
+					executorBody.textContent = "[error] " + (data.message || "unknown");
+					executorBody.className = "panel-body marker-error";
+					interpreterBody.textContent = "";
+					return;
+				}
+
+				if (data.type === "needs_confirmation") {
+					interpreterBody.textContent = "";
+					renderConfirmationPrompt(data);
+					inputEl.value = "";
+					return;
+				}
+
+				renderExecutor(data.executor_result);
+				renderInterpretation(data.interpretation);
+				inputEl.value = "";
+			} catch (err) {
+				executorBody.textContent = "[network error] " + err.message;
+				executorBody.className = "panel-body marker-error";
+			} finally {
+				sendBtn.disabled = false;
+				clearBtn.disabled = false;
+				statusEl.textContent = "";
+			}
+		}
+
+		async function clearHistory() {
+			clearBtn.disabled = true;
+			try {
+				await fetch("/clear", { method: "POST" });
+				executorBody.textContent = "";
+				executorBody.className = "panel-body";
+				interpreterBody.textContent = "";
+				inputEl.value = "";
+				inputEl.focus();
+			} catch (err) {
+				statusEl.textContent = "Clear failed: " + err.message;
+			} finally {
+				clearBtn.disabled = false;
+			}
+		}
+
+		sendBtn.addEventListener("click", sendMessage);
+		clearBtn.addEventListener("click", clearHistory);
+
+		manualToggle.addEventListener("change", async () => {
+			agentSelect.disabled = !manualToggle.checked;
+			if (manualToggle.checked) {
+				const label = agentSelect.options[agentSelect.selectedIndex].text;
+				statusEl.textContent = "Manual mode: " + label + " — clearing history...";
+				await clearHistory();
+				statusEl.textContent = "Manual mode: " + label + ".";
+			} else {
+				statusEl.textContent = "Auto mode (router) — clearing history...";
+				await clearHistory();
+				statusEl.textContent = "Auto mode (router picks the agent).";
+			}
+			setTimeout(() => {
+				if (statusEl.textContent.indexOf("Manual mode") === 0 ||
+					statusEl.textContent.indexOf("Auto mode") === 0) {
+					statusEl.textContent = "";
+				}
+			}, 2500);
+			inputEl.focus();
+		});
+
+		agentSelect.addEventListener("change", async () => {
+			const label = agentSelect.options[agentSelect.selectedIndex].text;
+			statusEl.textContent = "Switched to " + label + " — clearing history...";
+			await clearHistory();
+			statusEl.textContent = "Now using " + label + ".";
+			setTimeout(() => {
+				if (statusEl.textContent === "Now using " + label + ".") {
+					statusEl.textContent = "";
+				}
+			}, 2000);
+			inputEl.focus();
+		});
+
+		inputEl.addEventListener("keydown", (e) => {
+			if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+				sendMessage();
+			}
+		});
+	</script>
+</body>
+</html>

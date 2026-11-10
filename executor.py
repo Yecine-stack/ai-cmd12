@@ -100,13 +100,14 @@ NONE_SENTINEL = "none"
 
 
 def _reject(reason, cmd=None):
-	return {
+    return {
         "ok": False,
         "rejected": True,
         "command": cmd,
         "output": None,
         "error": reason,
         "duration_s": 0.0,
+        "truncated": False,
     }
 
 
@@ -154,13 +155,14 @@ def execute_command(cmd_json, allowlist_name, bypass_allowlist=False):
 	# Explicit no-op sentinel.
 	if cmd_string.lower() == NONE_SENTINEL:
 		return {
-            "ok": True,
-            "rejected": False,
-            "command": NONE_SENTINEL,
-            "output": "",
-            "error": None,
-            "duration_s": 0.0,
-        }
+			"ok": True,
+			"rejected": False,
+			"command": NONE_SENTINEL,
+			"output": "",
+			"error": None,
+			"duration_s": 0.0,
+			"truncated": False,
+		}
 
 	parts = cmd_string.split()
 	base = parts[0].lower()
@@ -181,6 +183,7 @@ def execute_command(cmd_json, allowlist_name, bypass_allowlist=False):
 				"output": None,
 				"error": None,
 				"duration_s": 0.0,
+				"truncated": False,
 			}
 
 		allowed = allowlist[base]
@@ -194,6 +197,7 @@ def execute_command(cmd_json, allowlist_name, bypass_allowlist=False):
 					"output": None,
 					"error": None,
 					"duration_s": 0.0,
+					"truncated": False,
 				}
 
 	start = time.time()
@@ -249,10 +253,11 @@ def execute_command(cmd_json, allowlist_name, bypass_allowlist=False):
 	combined = _truncate(combined)
 
 	return {
-        "ok": completed.returncode == 0,
-        "rejected": False,
-        "command": cmd_string,
-        "output": combined,
-        "error": None if completed.returncode == 0 else ("exit code " + str(completed.returncode)),
-        "duration_s": elapsed,
-    }
+		"ok": completed.returncode == 0,
+		"rejected": False,
+		"command": cmd_string,
+		"output": combined,
+		"error": None if completed.returncode == 0 else ("exit code " + str(completed.returncode)),
+		"duration_s": elapsed,
+		"truncated": len(combined) >= MAX_OUTPUT_CHARS,
+	}

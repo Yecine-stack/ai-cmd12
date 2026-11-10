@@ -144,6 +144,8 @@
 		.marker-none     { color: #6b7280; }
 		.marker-error    { color: #b91c1c; }
 		.meta { color: #555; font-size: 0.78rem; margin-bottom: 8px; font-family: system-ui, sans-serif; }
+		.attempt-row { padding: 2px 0; }
+		.attempt-row + .attempt-row { border-top: 1px solid #eee; }
 	</style>
 </head>
 <body>
@@ -168,6 +170,8 @@
 
 	<main>
 		<section class="panel">
+			<div class="panel-header">Attempts</div>
+			<div class="panel-body" id="attempts-body" style="max-height: 130px; font-size: 0.8rem;"></div>
 			<div class="panel-header">Executor output</div>
 			<div class="panel-body" id="executor-body"></div>
 		</section>
@@ -377,6 +381,61 @@
 			interpreterBody.textContent = text || "(no interpretation)";
 		}
 
+		function parseSSEBlock(text) {
+			let event = "message";
+			let data = "";
+			for (const line of text.split("\n")) {
+				if (line.startsWith("event: ")) event = line.substring(7).trim();
+				else if (line.startsWith("data: ")) data += line.substring(6);
+			}
+			return { event, data };
+		}
+
+		function clearAttemptsPanel() {
+			const el = document.getElementById("attempts-body");
+			if (el) el.textContent = "";
+		}
+
+		function appendAttemptRow(att) {
+			const el = document.getElementById("attempts-body");
+			if (!el) return;
+			const row = document.createElement("div");
+			row.className = "attempt-row";
+			const badge = att.truncated ? " [truncated]" : (att.ok ? " [ok]" : " [error]");
+			row.textContent = "#" + att.attempt + "  " + att.command + badge + "  " + att.duration_s + "s";
+			el.appendChild(row);
+			el.scrollTop = el.scrollHeight;
+		}
+
+		function handleSSEEvent(event, dataText) {
+			let data;
+			try { data = JSON.parse(dataText); } catch (e) { data = {}; }
+
+			if (event === "route") {
+				statusEl.textContent = "Routed to " + data.agent_label + "...";
+				clearAttemptsPanel();
+			} else if (event === "attempt") {
+				statusEl.textContent = "Attempt " + data.attempt + "...";
+				appendAttemptRow(data);
+			} else if (event === "needs_confirmation") {
+				renderConfirmationPrompt(data);
+			} else if (event === "interpretation") {
+				renderExecutor({
+					ok: true,
+					rejected: false,
+					command: data.final_command,
+					output: data.final_output,
+					error: data.cap_hit ? "(output still truncated after retries)" : null,
+					duration_s: 0,
+				});
+				renderInterpretation(data.text);
+			} else if (event === "error") {
+				executorBody.textContent = "[error] " + (data.message || "unknown");
+				executorBody.className = "panel-body marker-error";
+				interpreterBody.textContent = "";
+			}
+		}
+
 		async function sendMessage() {
 			const message = inputEl.value.trim();
 			if (!message) return;
@@ -384,35 +443,37 @@
 			sendBtn.disabled = true;
 			clearBtn.disabled = true;
 			statusEl.textContent = "Waiting for model...";
+			clearAttemptsPanel();
+			interpreterBody.textContent = "";
 
 			try {
 				const payload = { message };
 				if (manualToggle.checked) {
 					payload.agent = agentSelect.value;
 				}
+
 				const res = await fetch("/chat", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify(payload)
 				});
-				const data = await res.json();
 
-				if (data.type === "error") {
-					executorBody.textContent = "[error] " + (data.message || "unknown");
-					executorBody.className = "panel-body marker-error";
-					interpreterBody.textContent = "";
-					return;
+				const reader = res.body.getReader();
+				const decoder = new TextDecoder();
+				let buffer = "";
+
+				while (true) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					buffer += decoder.decode(value, { stream: true });
+					const parts = buffer.split("\n\n");
+					buffer = parts.pop();
+					for (const block of parts) {
+						if (!block.trim()) continue;
+						const { event, data } = parseSSEBlock(block);
+						handleSSEEvent(event, data);
+					}
 				}
-
-				if (data.type === "needs_confirmation") {
-					interpreterBody.textContent = "";
-					renderConfirmationPrompt(data);
-					inputEl.value = "";
-					return;
-				}
-
-				renderExecutor(data.executor_result);
-				renderInterpretation(data.interpretation);
 				inputEl.value = "";
 			} catch (err) {
 				executorBody.textContent = "[network error] " + err.message;
