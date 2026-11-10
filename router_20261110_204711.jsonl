@@ -1,0 +1,3 @@
+{"time": "2026-11-10T20:47:32.200464", "query": "what are my gpu stats", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-10T20:47:55.330331", "query": "am I connected to internet", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-10T20:49:23.400827", "query": "Is my network actually reachable from here?", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}

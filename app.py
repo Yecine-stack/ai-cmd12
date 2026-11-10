@@ -7,6 +7,7 @@ import ollama
 
 from agents import AGENTS
 from executor import execute_command
+from router import route as router_route
 
 
 app = Flask(__name__)
@@ -127,10 +128,21 @@ def clear():
 def chat():
 	data = request.get_json(silent=True) or {}
 	user_message = (data.get("message") or "").strip()
-	agent_name = (data.get("agent") or "system").strip()
+	manual_agent = (data.get("agent") or "").strip()
 
 	if not user_message:
 		return jsonify({"type": "error", "message": "Empty message"}), 400
+
+	# ---- Route: manual override or router ----
+	router_fallback = False
+	if manual_agent:
+		agent_name = manual_agent
+		routing_mode = "manual"
+	else:
+		routing = router_route(user_message)
+		agent_name = routing["agent"]
+		router_fallback = routing["fallback"]
+		routing_mode = "router"
 
 	if agent_name not in AGENTS:
 		return jsonify({"type": "error", "message": "Unknown agent: " + agent_name}), 400
@@ -211,6 +223,8 @@ def chat():
 	log_entry({
         "time": datetime.now().isoformat(),
         "agent": agent_name,
+        "routing_mode": routing_mode,
+        "router_fallback": router_fallback,
         "user": user_message,
         "command_raw": command_raw,
         "parse_method": method,
@@ -237,6 +251,9 @@ def chat():
         "interpretation": interpretation,
         "parse_method": method,
         "raw_command": command_raw,
+        "agent": agent_name,
+        "routing_mode": routing_mode,
+        "router_fallback": router_fallback,
     })
 
 
