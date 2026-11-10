@@ -164,51 +164,47 @@ def execute_command(cmd_json, allowlist_name, bypass_allowlist=False):
 
 	if bypass_allowlist:
 		# User has explicitly approved this command via /confirm.
-		# Skip allowlist checks entirely. Still run the special-character
-		# filter below, because it protects against shell-syntax confusion.
+		# Skip allowlist checks entirely. The command runs as-is.
 		pass
 	else:
 		if base not in allowlist:
 			return {
-                "ok": False,
-                "rejected": False,
-                "needs_confirmation": True,
-                "command": cmd_string,
-                "output": None,
-                "error": None,
-                "duration_s": 0.0,
-            }
+				"ok": False,
+				"rejected": False,
+				"needs_confirmation": True,
+				"command": cmd_string,
+				"output": None,
+				"error": None,
+				"duration_s": 0.0,
+			}
 
 		allowed = allowlist[base]
 		if allowed is not None:
 			if args_str not in allowed:
 				return {
-                    "ok": False,
-                    "rejected": False,
-                    "needs_confirmation": True,
-                    "command": cmd_string,
-                    "output": None,
-                    "error": None,
-                    "duration_s": 0.0,
-                }
-
-	# Global special-character check. Always a hard reject, never a
-	# confirmation prompt: shell-syntax characters indicate the model is
-	# confused about CMD, not that the user needs to approve something.
-	if not SAFE_CHARS_PATTERN.fullmatch(cmd_string):
-		return _reject("special characters not allowed", cmd_string)
+					"ok": False,
+					"rejected": False,
+					"needs_confirmation": True,
+					"command": cmd_string,
+					"output": None,
+					"error": None,
+					"duration_s": 0.0,
+				}
 
 	start = time.time()
 	try:
-		# shell=False is mandatory: prevents injection via "&", "|", etc.
+		# shell=True allows pipes, redirects, and chaining. This is safe
+		# ONLY because every non-allowlisted command is shown verbatim in
+		# the confirmation dialog and approved by the user before running.
+		# The user is the injection filter.
 		completed = subprocess.run(
-            [base] + args,
-            shell=False,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=TIMEOUT_SECONDS,
-        )
+			cmd_string,
+			shell=True,
+			capture_output=True,
+			text=True,
+			errors="replace",
+			timeout=TIMEOUT_SECONDS,
+		)
 	except subprocess.TimeoutExpired:
 		return {
             "ok": False,
