@@ -13,6 +13,7 @@ import ollama
 from agents import AGENTS, _build_retry_prompt, _build_assessment_prompt
 from executor import execute_command
 from router import route as router_route
+from rag import retrieve_for_agent, format_for_prompt
 
 
 def _is_admin():
@@ -321,16 +322,50 @@ def chat():
 
 	attempt_num = len(attempts_so_far) + 1
 
+	# ---- RAG retrieval (attempt 1 only) ----
+	reference_text = ""
+	if attempt_num == 1:
+		try:
+			refs = retrieve_for_agent(agent_name, user_message, k=3)
+			reference_text = format_for_prompt(refs)
+			log_entry({
+				"time": datetime.now().isoformat(),
+				"agent": agent_name,
+				"user": user_message,
+				"rag_ids": [d.get("id") for d in refs],
+				"rag_empty": not bool(reference_text),
+				"type": "rag",
+			})
+		except Exception as e:
+			log_entry({
+				"time": datetime.now().isoformat(),
+				"agent": agent_name,
+				"user": user_message,
+				"rag_error": str(e),
+				"type": "rag",
+			})
+
 	# ---- Build command prompt ----
 	if attempt_num == 1:
 		messages_for_command = build_messages(agent["command_prompt"])
+		if reference_text:
+			messages_for_command.insert(1, {
+				"role": "system",
+				"content": (
+					reference_text
+					+ "\n\nIf the reference material above contains a command "
+					+ "that fits the user's request, use it verbatim (same "
+					+ "command string). If no reference matches, choose from "
+					+ "the allowlist and examples."
+				),
+			})
 		messages_for_command.append({"role": "user", "content": user_message})
 	else:
 		retry_prompt = _build_retry_prompt(label, user_message, attempts_so_far)
 		messages_for_command = [
-            {"role": "system", "content": retry_prompt},
-            {"role": "user", "content": "Propose the next narrower command now."},
-        ]
+			{"role": "system", "content": retry_prompt},
+			{"role": "user", "content": "Propose the next narrower command now."},
+		]
 
 	try:
 		command_raw = call_model(messages_for_command)

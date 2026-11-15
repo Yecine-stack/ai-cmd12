@@ -1,0 +1,8 @@
+{"time": "2026-11-15T20:45:43.221247", "query": "create a folder called folder 6", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T20:46:30.808421", "query": "create a folder called folder6", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T20:47:35.090505", "query": "create a shortcut that opens notepad", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T20:48:27.772255", "query": "is my firewall enabled", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T20:50:00.629626", "query": "is my firewall enabled", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T20:55:07.966904", "query": "what is my ip address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-15T20:56:58.895660", "query": "what are the IP addresses of my DNS servers on my Wi-Fi adapter", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-15T20:58:04.617329", "query": "create a shortcut that opens notepad", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
