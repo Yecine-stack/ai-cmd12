@@ -1,0 +1,134 @@
+[
+  {
+    "id": "dns-servers",
+    "queries": [
+      "what DNS servers am I using",
+      "show my dns server addresses",
+      "which dns is configured on my adapters"
+    ],
+    "command": "netsh interface ip show dnsservers",
+    "risk": "read",
+    "note": "Short, per adapter, shows the IPv4 DNS addresses. Better than 'ipconfig /all', which truncates. Not allowlisted (netsh only allows 'winhttp show proxy'), goes to confirmation."
+  },
+  {
+    "id": "wifi-status",
+    "queries": [
+      "what wifi am I connected to",
+      "show my wifi signal strength",
+      "which wifi channel and ssid am I on"
+    ],
+    "command": "netsh wlan show interfaces",
+    "risk": "read",
+    "note": "Shows SSID, signal percentage, channel, radio type. Goes to confirmation."
+  },
+  {
+    "id": "firewall-profiles",
+    "queries": [
+      "is my firewall on",
+      "show my firewall status",
+      "is windows firewall enabled for public and private networks"
+    ],
+    "command": "netsh advfirewall show allprofiles",
+    "risk": "read",
+    "note": "State plus inbound/outbound policy for Domain, Private and Public profiles."
+  },
+  {
+    "id": "port-owner-3306",
+    "queries": [
+      "what is using port 3306",
+      "is anything listening on port 3306",
+      "which process owns port 3306"
+    ],
+    "command": "netstat -ano | findstr :3306",
+    "risk": "read",
+    "note": "Substitute the port number. The last column is the owning PID. Plain 'netstat -ano' truncates at 4000 chars. No output means nothing is using that port."
+  },
+  {
+    "id": "port-owner-3389",
+    "queries": [
+      "is remote desktop listening",
+      "is port 3389 open",
+      "what is using port 3389"
+    ],
+    "command": "netstat -ano | findstr :3389",
+    "risk": "read",
+    "note": "Second example with a different port so the model generalizes the port substitution."
+  },
+  {
+    "id": "tracert-google-dns",
+    "queries": [
+      "trace the route to google dns",
+      "show the path my traffic takes to 8.8.8.8",
+      "traceroute to google"
+    ],
+    "command": "tracert -d -h 12 -w 300 8.8.8.8",
+    "risk": "read",
+    "note": "Plain tracert can run for a minute or more and the executor timeout is 15s. -d skips DNS lookups, -h 12 caps the hops, -w 300 caps the wait per probe (worst case about 11s). Goes to confirmation."
+  },
+  {
+    "id": "ping-internet",
+    "queries": [
+      "is my network up",
+      "is my internet working",
+      "can I reach the internet"
+    ],
+    "command": "ping 8.8.8.8",
+    "risk": "read",
+    "note": "Allowlisted for exactly 127.0.0.1 and 8.8.8.8."
+  },
+  {
+    "id": "ip-address",
+    "queries": [
+      "what is my ip address",
+      "what is my real ip address",
+      "show my ip"
+    ],
+    "command": "ipconfig",
+    "risk": "read",
+    "note": "The interpreter should pick the adapter with a Default Gateway, not a virtual adapter."
+  },
+  {
+    "id": "nslookup-google",
+    "queries": [
+      "resolve google.com",
+      "what ip does google.com point to",
+      "check if dns can resolve google.com"
+    ],
+    "command": "nslookup google.com",
+    "risk": "read",
+    "note": "Tests DNS resolution end to end. Goes to confirmation."
+  },
+  {
+    "id": "flush-dns",
+    "queries": [
+      "flush my dns cache",
+      "clear the dns resolver cache",
+      "reset my dns cache"
+    ],
+    "command": "ipconfig /flushdns",
+    "risk": "admin",
+    "note": "State-changing, needs elevation. Not allowlisted. Nothing to undo, the cache just refills."
+  },
+  {
+    "id": "none-processes",
+    "queries": [
+      "list my processes",
+      "what is my cpu usage",
+      "how much ram do I have"
+    ],
+    "command": "none",
+    "risk": "none",
+    "note": "Out of scope for the Network Agent."
+  },
+  {
+    "id": "none-greeting",
+    "queries": [
+      "hello",
+      "hi",
+      "are you there"
+    ],
+    "command": "none",
+    "risk": "none",
+    "note": "No command maps to a greeting."
+  }
+]

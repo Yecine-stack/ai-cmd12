@@ -1,0 +1,6 @@
+IsUserAnAdmin=True  cmd=ipconfig
+IsUserAnAdmin=True  cmd=netsh advfirewall show allprofiles
+IsUserAnAdmin=True  cmd=powershell -Command "New-Item -Path 'C:\Users\%USERNAME%\Desktop' -Name 'Notepad.lnk' -ItemType 'Shortcut' -Value 'C:\Windows\System32\notepad.exe'"
+IsUserAnAdmin=True  cmd=mkdir folder5
+IsUserAnAdmin=True  cmd=powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%USERPROFILE%\Desktop\notepad.lnk'); $s.TargetPath='C:\Windows\System32\notepad.exe'; $s.Save()"
+IsUserAnAdmin=True  cmd=powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%USERPROFILE%\Desktop\notepad.lnk'); $s.TargetPath='C:\Windows\System32\notepad.exe'; $s.Save()"

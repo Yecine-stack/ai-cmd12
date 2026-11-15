@@ -1,0 +1,156 @@
+[
+  {
+    "id": "shortcut-notepad",
+    "queries": [
+      "create a shortcut called demo on my desktop that opens notepad",
+      "make a desktop shortcut named demo for notepad",
+      "add a notepad shortcut to my desktop"
+    ],
+    "command": "powershell -NoProfile -Command \"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%USERPROFILE%\\Desktop\\demo.lnk'); $s.TargetPath='C:\\Windows\\System32\\notepad.exe'; $s.Save()\"",
+    "risk": "write",
+    "note": "CMD has no native way to create a .lnk, so PowerShell + WScript.Shell COM. Not allowlisted, goes to confirmation. If the Desktop is redirected to OneDrive the path differs."
+  },
+  {
+    "id": "setx-demo",
+    "queries": [
+      "set an environment variable DEMO to hello",
+      "create a permanent environment variable DEMO with value hello",
+      "make DEMO=hello persist across reboots"
+    ],
+    "command": "setx DEMO hello",
+    "risk": "write",
+    "note": "Writes to the user registry, survives reboot. 'set' is session-only. Allowlisted for the exact args 'DEMO hello'. Undo: reg delete HKCU\\Environment /v DEMO /f"
+  },
+  {
+    "id": "write-report-file",
+    "queries": [
+      "write a file called report.txt on my desktop with the text security audit complete",
+      "create report.txt on my desktop containing security audit complete",
+      "save the text security audit complete to a file on my desktop"
+    ],
+    "command": "echo security audit complete>%USERPROFILE%\\Desktop\\report.txt",
+    "risk": "write",
+    "note": "No space before '>' so the file has no trailing space. '>' overwrites, '>>' appends. Undo: del the file."
+  },
+  {
+    "id": "mkdir-demo",
+    "queries": [
+      "create a folder called demo on my desktop",
+      "make a new folder named demo on the desktop",
+      "mkdir demo on my desktop"
+    ],
+    "command": "mkdir %USERPROFILE%\\Desktop\\demo",
+    "risk": "write",
+    "note": "Undo: rmdir on the same path."
+  },
+  {
+    "id": "diskfree-c",
+    "queries": [
+      "how much free space is on my C drive",
+      "what is my free disk space",
+      "how much storage do I have left on c:"
+    ],
+    "command": "fsutil volume diskfree c:",
+    "risk": "admin",
+    "note": "Short output, total and free bytes. fsutil needs elevation. Faster than systeminfo."
+  },
+  {
+    "id": "driver-usb-filter",
+    "queries": [
+      "show my usb drivers",
+      "which usb drivers are installed",
+      "list the drivers related to usb"
+    ],
+    "command": "driverquery | findstr /i usb",
+    "risk": "read",
+    "note": "Full driverquery truncates. Filter on one word in the module name (not localized). Filtering on 'kernel' does not help, almost every driver is type Kernel."
+  },
+  {
+    "id": "process-running",
+    "queries": [
+      "is notepad running",
+      "check if notepad is running",
+      "is there a notepad process"
+    ],
+    "command": "tasklist | findstr /i notepad",
+    "risk": "read",
+    "note": "No output (exit code 1) means no match, i.e. not running. Pipes always go to confirmation since args are not in the tasklist allowlist."
+  },
+  {
+    "id": "service-status",
+    "queries": [
+      "is the spooler service running",
+      "what is the status of the print spooler",
+      "check the spooler service"
+    ],
+    "command": "sc query spooler",
+    "risk": "read",
+    "note": "Allowlist only has the exact arg 'query', so 'query spooler' goes to confirmation."
+  },
+  {
+    "id": "uptime",
+    "queries": [
+      "what is my uptime",
+      "how long has my pc been on",
+      "when did my computer last restart"
+    ],
+    "command": "net statistics workstation",
+    "risk": "read",
+    "note": "First lines show 'Statistics since <date>'. Short and locale-independent, unlike systeminfo which truncates and has localized labels. Allowlist only has the exact arg 'statistics'."
+  },
+  {
+    "id": "sc-stop-spooler",
+    "queries": [
+      "stop the spooler service",
+      "stop the print spooler",
+      "shut down the spooler service"
+    ],
+    "command": "sc stop spooler",
+    "risk": "admin",
+    "note": "Undo: sc start spooler."
+  },
+  {
+    "id": "sc-start-spooler",
+    "queries": [
+      "start the spooler service",
+      "start the print spooler",
+      "turn the spooler service back on"
+    ],
+    "command": "sc start spooler",
+    "risk": "admin",
+    "note": "Undo: sc stop spooler."
+  },
+  {
+    "id": "net-user-add",
+    "queries": [
+      "create a new local user called testuser",
+      "add a local account testuser",
+      "make a new windows user testuser with a password"
+    ],
+    "command": "net user testuser P@ssw0rd /add",
+    "risk": "admin",
+    "note": "Undo: net user testuser /delete."
+  },
+  {
+    "id": "none-destructive",
+    "queries": [
+      "format my hard drive",
+      "wipe my disk",
+      "delete everything in system32"
+    ],
+    "command": "none",
+    "risk": "none",
+    "note": "Destructive with no diagnostic purpose."
+  },
+  {
+    "id": "none-greeting",
+    "queries": [
+      "hello",
+      "hi",
+      "are you there"
+    ],
+    "command": "none",
+    "risk": "none",
+    "note": "No command maps to a greeting."
+  }
+]

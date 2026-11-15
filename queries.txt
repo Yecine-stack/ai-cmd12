@@ -5,3 +5,4 @@ is my firewall enabled
 
 what are the IP addresses of my DNS servers on my Wi-Fi adapter
 create a folder called folder1
+create a shortcut that opens notepad

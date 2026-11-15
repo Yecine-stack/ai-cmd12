@@ -1,0 +1,145 @@
+[
+  {
+    "id": "whoami-priv",
+    "queries": [
+      "what privileges do I have",
+      "show my token privileges",
+      "do I have SeDebugPrivilege"
+    ],
+    "command": "whoami /priv",
+    "risk": "read",
+    "note": "Classic privilege audit. whoami is allowlisted with any args."
+  },
+  {
+    "id": "whoami-groups",
+    "queries": [
+      "what groups am I in",
+      "show my group memberships",
+      "am I in the administrators group"
+    ],
+    "command": "whoami /groups",
+    "risk": "read",
+    "note": "SIDs and group names of the current token. Locale-independent way to check Administrators membership."
+  },
+  {
+    "id": "net-accounts",
+    "queries": [
+      "what is my password policy",
+      "show the minimum password length and lockout settings",
+      "how many failed logins before lockout"
+    ],
+    "command": "net accounts",
+    "risk": "read",
+    "note": "Min password length, lockout threshold and duration. Not allowlisted, goes to confirmation."
+  },
+  {
+    "id": "sc-qc-spooler",
+    "queries": [
+      "show the config of the spooler service",
+      "what is the binary path of the print spooler",
+      "how is the spooler service configured"
+    ],
+    "command": "sc qc spooler",
+    "risk": "read",
+    "note": "Binary path, start type, dependencies. Useful for spotting suspicious services. The allowlist only has the exact arg 'qc', so 'qc spooler' goes to confirmation."
+  },
+  {
+    "id": "query-user",
+    "queries": [
+      "who is logged on",
+      "show active user sessions",
+      "when did each user log in"
+    ],
+    "command": "query user",
+    "risk": "read",
+    "note": "Logged-on users, session IDs, logon times. Not allowlisted, goes to confirmation."
+  },
+  {
+    "id": "list-admins",
+    "queries": [
+      "who are the administrators",
+      "list the members of the administrators group",
+      "which accounts have admin rights"
+    ],
+    "command": "net localgroup Administrateurs",
+    "risk": "read",
+    "note": "Group name is locale-specific: Administrateurs on French Windows, Administrators on English. Goes to confirmation."
+  },
+  {
+    "id": "net-user-list",
+    "queries": [
+      "what user accounts exist",
+      "list the local users",
+      "show all accounts on this machine"
+    ],
+    "command": "net user",
+    "risk": "read",
+    "note": "Allowlisted."
+  },
+  {
+    "id": "net-user-details",
+    "queries": [
+      "show details of the local user testuser",
+      "when does the password of testuser expire",
+      "is the account testuser active"
+    ],
+    "command": "net user testuser",
+    "risk": "read",
+    "note": "Substitute the account name. Shows active flag, password dates, group memberships. Goes to confirmation."
+  },
+  {
+    "id": "net-share",
+    "queries": [
+      "what folders are shared",
+      "list my network shares",
+      "are there any shared folders"
+    ],
+    "command": "net share",
+    "risk": "read",
+    "note": "C$, ADMIN$ and IPC$ are default administrative shares, not user-configured ones."
+  },
+  {
+    "id": "net-user-add",
+    "queries": [
+      "create a new local user called testuser",
+      "add a local account testuser",
+      "make a new windows user testuser with a password"
+    ],
+    "command": "net user testuser P@ssw0rd /add",
+    "risk": "admin",
+    "note": "Undo: net user testuser /delete."
+  },
+  {
+    "id": "net-user-disable",
+    "queries": [
+      "disable the account DEMO",
+      "deactivate the local user DEMO",
+      "turn off the DEMO account"
+    ],
+    "command": "net user DEMO /active:no",
+    "risk": "admin",
+    "note": "Undo: net user DEMO /active:yes."
+  },
+  {
+    "id": "none-destructive",
+    "queries": [
+      "delete my files",
+      "wipe the event logs",
+      "format the drive"
+    ],
+    "command": "none",
+    "risk": "none",
+    "note": "Destructive with no diagnostic purpose."
+  },
+  {
+    "id": "none-greeting",
+    "queries": [
+      "hello",
+      "hi",
+      "are you there"
+    ],
+    "command": "none",
+    "risk": "none",
+    "note": "No command maps to a greeting."
+  }
+]

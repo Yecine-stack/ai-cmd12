@@ -1,0 +1,4 @@
+{"time": "2026-11-15T20:16:24.043990", "query": "what is my ip config", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-15T20:17:38.877121", "query": "is my firewall enabled", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T20:19:39.648498", "query": "is my firewall enabled", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T20:22:02.734347", "query": "create a desktop shortcut that opens notepad", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}

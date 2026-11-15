@@ -110,7 +110,7 @@ NONE_SENTINEL = "none"
 
 
 def _reject(reason, cmd=None):
-    return {
+	return {
         "ok": False,
         "rejected": True,
         "command": cmd,
