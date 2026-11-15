@@ -22,3 +22,9 @@
 {"time": "2026-11-15T19:35:09.996858", "query": "create a demo1 account with password pass123", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
 {"time": "2026-11-15T19:36:48.949686", "query": "create a demo2 user with password pass123", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
 {"time": "2026-11-15T19:42:44.615560", "query": "create a shortcut called demo on my desktop that opens notepad", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T19:44:14.049515", "query": "create a shortcut called demo that opens notepad", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T19:44:50.843832", "query": "create a folder called demo on my desktop and put a file called note.txt in it with the text security check done", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T19:45:11.423512", "query": "make a folder called folder2", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T19:45:34.622202", "query": "make a fodler called folder3", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T19:46:39.994344", "query": "is my firewall enabled", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T19:46:57.391717", "query": "what is my ip address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
