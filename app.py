@@ -84,6 +84,14 @@ CONVERSATION = []
 PENDING = {}
 PENDING_TTL = 60
 
+# Blackboard: what each agent found on the current query.
+# One entry per completed agent turn. Reset on /clear and on a new query.
+# This is the seam for multi-agent collaboration: the interpreter reads it,
+# and a future router step can consult it before dispatching another agent.
+# Phase 1: single-agent dispatch means this holds at most one entry per
+# query, but the shape is ready for more.
+BLACKBOARD = []
+
 
 def parse_json_lenient(raw):
 	if not isinstance(raw, str):
@@ -193,9 +201,56 @@ def index():
 	return render_template("index.html")
 
 
+@app.route("/blackboard", methods=["GET"])
+def blackboard_debug():
+	"""Read-only debug view of the current blackboard."""
+	rows = []
+	for i, f in enumerate(BLACKBOARD):
+		rows.append(
+            "<div class='entry'>"
+            "<div class='entry-head'>"
+            "<span class='badge'>#" + str(i + 1) + "</span>"
+            "<span class='agent'>" + (f.get("agent") or "?") + "</span>"
+            "</div>"
+            "<div class='label'>command</div>"
+            "<pre class='cmd'>" + (f.get("command") or "") + "</pre>"
+            "<div class='label'>output</div>"
+            "<pre class='out'>" + (f.get("output") or "(empty)") + "</pre>"
+            "<div class='label'>finding</div>"
+            "<div class='finding'>" + (f.get("finding") or "(empty)") + "</div>"
+            "</div>"
+        )
+	body = "\n".join(rows) if rows else "<p class='empty'>Blackboard is empty. Run a query first.</p>"
+	html = (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+        "<title>Blackboard</title>"
+        "<style>"
+        "body{font-family:system-ui,sans-serif;background:#f5f5f5;color:#222;margin:0;padding:24px;}"
+        "h1{font-size:1.2rem;margin:0 0 4px 0;}"
+        ".sub{color:#666;font-size:.85rem;margin-bottom:18px;}"
+        ".count{display:inline-block;background:#2563eb;color:#fff;padding:2px 8px;border-radius:10px;font-size:.8rem;margin-left:8px;}"
+        ".entry{background:#fff;border:1px solid #ddd;border-radius:8px;padding:14px 16px;margin-bottom:14px;}"
+        ".entry-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;}"
+        ".badge{background:#e5e7eb;color:#374151;font-size:.75rem;padding:2px 7px;border-radius:6px;}"
+        ".agent{font-weight:600;color:#1f2937;}"
+        ".label{font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:#6b7280;margin:8px 0 4px 0;}"
+        "pre{background:#f9fafb;border:1px solid #eee;border-radius:6px;padding:8px 10px;font-size:.82rem;white-space:pre-wrap;word-break:break-all;margin:0;max-height:180px;overflow:auto;}"
+        ".cmd{background:#fefce8;border-color:#fde68a;}"
+        ".finding{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:8px 10px;font-size:.9rem;line-height:1.5;}"
+        ".empty{color:#888;}"
+        "</style></head><body>"
+        "<h1>Blackboard <span class='count'>" + str(len(BLACKBOARD)) + " entries</span></h1>"
+        "<div class='sub'>Read-only view. Refreshes on reload. Cleared on /clear and on a new query.</div>"
+        + body +
+        "</body></html>"
+    )
+	return html
+
+
 @app.route("/clear", methods=["POST"])
 def clear():
 	CONVERSATION.clear()
+	BLACKBOARD.clear()
 	return jsonify({"ok": True})
 
 
@@ -213,6 +268,16 @@ def _routing(data):
 	return user_message, routing["agent"], "router", routing["fallback"]
 
 
+def _format_blackboard_for_prompt():
+	"""Render the blackboard as a compact block for the interpreter prompt."""
+	if not BLACKBOARD:
+		return ""
+	lines = ["Findings from previous agents on this query:"]
+	for f in BLACKBOARD:
+		lines.append("- [" + (f.get("agent") or "?") + "] " + (f.get("finding") or ""))
+	return "\n".join(lines)
+
+
 def _interpret(agent, user_message, attempts, cap_hit, last_rejected):
 	last = attempts[-1] if attempts else None
 	tool_output = ""
@@ -224,6 +289,11 @@ def _interpret(agent, user_message, attempts, cap_hit, last_rejected):
 
 	messages = build_messages(agent["interpreter_prompt"])
 	messages.append({"role": "user", "content": user_message})
+
+	# Blackboard context: findings from prior agent turns on this query.
+	bb_text = _format_blackboard_for_prompt()
+	if bb_text:
+		messages.append({"role": "user", "content": bb_text})
 
 	if cap_hit:
 		messages.append({
@@ -240,25 +310,25 @@ def _interpret(agent, user_message, attempts, cap_hit, last_rejected):
         })
 	elif last_cmd_name == "none":
 		messages.append({
-			"role": "user",
-			"content": "[no command was executed for this request]",
-		})
+            "role": "user",
+            "content": "[no command was executed for this request]",
+        })
 	elif not tool_output:
 		messages.append({
-			"role": "user",
-			"content": (
-				"TOOL OUTPUT (" + last_cmd_name + "): [the command ran "
-				+ "successfully and produced no output. For a write command "
-				+ "like mkdir, setx, sc stop, or a PowerShell .Save(), this "
-				+ "means the operation succeeded. Do NOT say the command was "
-				+ "not run or that you cannot do it.]"
-			),
-		})
+            "role": "user",
+            "content": (
+                "TOOL OUTPUT (" + last_cmd_name + "): [the command ran "
+                + "successfully and produced no output. For a write command "
+                + "like mkdir, setx, sc stop, or a PowerShell .Save(), this "
+                + "means the operation succeeded. Do NOT say the command was "
+                + "not run or that you cannot do it.]"
+            ),
+        })
 	else:
 		messages.append({
-			"role": "user",
-			"content": "TOOL OUTPUT (" + last_cmd_name + "):\n" + tool_output,
-		})
+            "role": "user",
+            "content": "TOOL OUTPUT (" + last_cmd_name + "):\n" + tool_output,
+        })
 
 	try:
 		return call_model(messages)
@@ -267,8 +337,8 @@ def _interpret(agent, user_message, attempts, cap_hit, last_rejected):
 
 
 def _make_attempt_dict(attempt_num, result):
-    output = result.get("output") or ""
-    return {
+	output = result.get("output") or ""
+	return {
         "attempt": attempt_num,
         "command": result.get("command") or "",
         "ok": result.get("ok"),
@@ -283,28 +353,28 @@ def _make_attempt_dict(attempt_num, result):
 
 
 def _assess_failure(agent_label, user_message, attempts):
-    """
+	"""
     Ask the model whether the failed attempt is recoverable (retry) or
     unrecoverable (give up). Defaults to "give_up" on any error, which is
     the safe choice: don't burn attempts on a model that can't decide.
     """
-    prompt = _build_failure_assessment_prompt(agent_label, user_message, attempts)
-    messages = [
+	prompt = _build_failure_assessment_prompt(agent_label, user_message, attempts)
+	messages = [
         {"role": "system", "content": prompt},
         {"role": "user", "content": "Decide now. Output only the JSON."},
     ]
-    try:
-        raw = call_model(messages)
-    except Exception:
-        return "give_up"
+	try:
+		raw = call_model(messages)
+	except Exception:
+		return "give_up"
 
-    parsed, _ = parse_json_lenient(raw)
-    if not isinstance(parsed, dict):
-        return "give_up"
-    action = parsed.get("action")
-    if action not in ("retry", "give_up"):
-        return "give_up"
-    return action
+	parsed, _ = parse_json_lenient(raw)
+	if not isinstance(parsed, dict):
+		return "give_up"
+	action = parsed.get("action")
+	if action not in ("retry", "give_up"):
+		return "give_up"
+	return action
 
 
 def _assess(agent_label, user_message, attempts):
@@ -350,6 +420,8 @@ def chat():
 			_, agent_name, routing_mode, router_fallback = _routing(data)
 		except Exception as e:
 			return jsonify({"type": "error", "message": "Router failed: " + str(e)}), 500
+		# New query: start a fresh blackboard.
+		BLACKBOARD.clear()
 
 	if agent_name not in AGENTS:
 		return jsonify({"type": "error", "message": "Unknown agent: " + agent_name}), 400
@@ -366,21 +438,21 @@ def chat():
 			refs = retrieve_for_agent(agent_name, user_message, k=3)
 			reference_text = format_for_prompt(refs)
 			log_entry({
-				"time": datetime.now().isoformat(),
-				"agent": agent_name,
-				"user": user_message,
-				"rag_ids": [d.get("id") for d in refs],
-				"rag_empty": not bool(reference_text),
-				"type": "rag",
-			})
+                "time": datetime.now().isoformat(),
+                "agent": agent_name,
+                "user": user_message,
+                "rag_ids": [d.get("id") for d in refs],
+                "rag_empty": not bool(reference_text),
+                "type": "rag",
+            })
 		except Exception as e:
 			log_entry({
-				"time": datetime.now().isoformat(),
-				"agent": agent_name,
-				"user": user_message,
-				"rag_error": str(e),
-				"type": "rag",
-			})
+                "time": datetime.now().isoformat(),
+                "agent": agent_name,
+                "user": user_message,
+                "rag_error": str(e),
+                "type": "rag",
+            })
 
 	# ---- Determine retry mode from previous attempt ----
 	retry_mode = "truncation"
@@ -393,25 +465,25 @@ def chat():
 		messages_for_command = build_messages(agent["command_prompt"])
 		if reference_text:
 			messages_for_command.insert(1, {
-				"role": "system",
-				"content": (
-					reference_text
-					+ "\n\nIf the reference material above contains a command "
-					+ "that fits the user's request, use it verbatim (same "
-					+ "command string). If no reference matches, choose from "
-					+ "the allowlist and examples."
-				),
-			})
+                "role": "system",
+                "content": (
+                    reference_text
+                    + "\n\nIf the reference material above contains a command "
+                    + "that fits the user's request, use it verbatim (same "
+                    + "command string). If no reference matches, choose from "
+                    + "the allowlist and examples."
+                ),
+            })
 		messages_for_command.append({"role": "user", "content": user_message})
 	else:
 		retry_prompt = _build_retry_prompt(
-			label, user_message, attempts_so_far,
-			mode=retry_mode, reference_text=reference_text,
-		)
+            label, user_message, attempts_so_far,
+            mode=retry_mode, reference_text=reference_text,
+        )
 		messages_for_command = [
-			{"role": "system", "content": retry_prompt},
-			{"role": "user", "content": "Propose the next command now."},
-		]
+            {"role": "system", "content": retry_prompt},
+            {"role": "user", "content": "Propose the next command now."},
+        ]
 
 	try:
 		command_raw = call_model(messages_for_command)
@@ -461,36 +533,36 @@ def chat():
 	if (not attempt["ok"]) and (not attempt["rejected"]) and attempt_num < MAX_ATTEMPTS:
 		assessment = _assess_failure(label, user_message, attempts)
 		log_entry({
-			"time": datetime.now().isoformat(),
-			"agent": agent_name,
-			"user": user_message,
-			"attempt_num": attempt_num,
-			"assessment": assessment,
-			"type": "failure_assessment",
-		})
+            "time": datetime.now().isoformat(),
+            "agent": agent_name,
+            "user": user_message,
+            "attempt_num": attempt_num,
+            "assessment": assessment,
+            "type": "failure_assessment",
+        })
 		if assessment == "retry":
 			return jsonify({
-				"type": "retry",
-				"attempt": attempt,
-				"attempts_so_far": attempts,
-				"agent": agent_name,
-				"agent_label": label,
-				"routing_mode": routing_mode,
-				"router_fallback": router_fallback,
-			})
+                "type": "retry",
+                "attempt": attempt,
+                "attempts_so_far": attempts,
+                "agent": agent_name,
+                "agent_label": label,
+                "routing_mode": routing_mode,
+                "router_fallback": router_fallback,
+            })
 		# give_up falls through to final interpretation
 
 	# ---- Truncated + budget left? -> assess whether to retry ----
 	if attempt["truncated"] and attempt_num < MAX_ATTEMPTS:
 		assessment = _assess(label, user_message, attempts)
 		log_entry({
-			"time": datetime.now().isoformat(),
-			"agent": agent_name,
-			"user": user_message,
-			"attempt_num": attempt_num,
-			"assessment": assessment,
-			"type": "assessment",
-		})
+            "time": datetime.now().isoformat(),
+            "agent": agent_name,
+            "user": user_message,
+            "attempt_num": attempt_num,
+            "assessment": assessment,
+            "type": "assessment",
+        })
 		if assessment == "answer":
 			cap_hit = False
 			interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
@@ -500,6 +572,12 @@ def chat():
                 "cmd_name": attempt["command"],
                 "tool_output": attempt["output"],
                 "interpretation": interpretation,
+            })
+			BLACKBOARD.append({
+                "agent": agent_name,
+                "command": attempt["command"],
+                "output": attempt["output"],
+                "finding": interpretation,
             })
 			trim_history()
 			log_entry({
@@ -546,6 +624,12 @@ def chat():
         "cmd_name": attempt["command"],
         "tool_output": attempt["output"],
         "interpretation": interpretation,
+    })
+	BLACKBOARD.append({
+        "agent": agent_name,
+        "command": attempt["command"],
+        "output": attempt["output"],
+        "finding": interpretation,
     })
 	trim_history()
 
@@ -625,6 +709,12 @@ def confirm():
             "tool_output": "",
             "interpretation": interpretation,
         })
+		BLACKBOARD.append({
+            "agent": agent_name,
+            "command": command_string,
+            "output": "",
+            "finding": interpretation,
+        })
 		trim_history()
 
 		log_entry({
@@ -665,36 +755,36 @@ def confirm():
 	if (not attempt["ok"]) and (not attempt["rejected"]) and attempt_num < MAX_ATTEMPTS:
 		assessment = _assess_failure(label, user_message, attempts)
 		log_entry({
-			"time": datetime.now().isoformat(),
-			"agent": agent_name,
-			"user": user_message,
-			"attempt_num": attempt_num,
-			"assessment": assessment,
-			"type": "failure_assessment",
-		})
+            "time": datetime.now().isoformat(),
+            "agent": agent_name,
+            "user": user_message,
+            "attempt_num": attempt_num,
+            "assessment": assessment,
+            "type": "failure_assessment",
+        })
 		if assessment == "retry":
 			return jsonify({
-				"type": "retry",
-				"attempt": attempt,
-				"attempts_so_far": attempts,
-				"agent": agent_name,
-				"agent_label": label,
-				"routing_mode": "manual",
-				"router_fallback": False,
-			})
+                "type": "retry",
+                "attempt": attempt,
+                "attempts_so_far": attempts,
+                "agent": agent_name,
+                "agent_label": label,
+                "routing_mode": "manual",
+                "router_fallback": False,
+            })
 		# give_up falls through to final interpretation
 
 	# If truncated and budget remains, assess whether to retry.
 	if attempt["truncated"] and attempt_num < MAX_ATTEMPTS:
 		assessment = _assess(label, user_message, attempts)
 		log_entry({
-			"time": datetime.now().isoformat(),
-			"agent": agent_name,
-			"user": user_message,
-			"attempt_num": attempt_num,
-			"assessment": assessment,
-			"type": "assessment",
-		})
+            "time": datetime.now().isoformat(),
+            "agent": agent_name,
+            "user": user_message,
+            "attempt_num": attempt_num,
+            "assessment": assessment,
+            "type": "assessment",
+        })
 		if assessment == "answer":
 			cap_hit = False
 			interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
@@ -704,6 +794,12 @@ def confirm():
                 "cmd_name": command_string,
                 "tool_output": attempt["output"],
                 "interpretation": interpretation,
+            })
+			BLACKBOARD.append({
+                "agent": agent_name,
+                "command": command_string,
+                "output": attempt["output"],
+                "finding": interpretation,
             })
 			trim_history()
 			log_entry({
@@ -750,6 +846,12 @@ def confirm():
         "cmd_name": command_string,
         "tool_output": attempt["output"],
         "interpretation": interpretation,
+    })
+	BLACKBOARD.append({
+        "agent": agent_name,
+        "command": command_string,
+        "output": attempt["output"],
+        "finding": interpretation,
     })
 	trim_history()
 

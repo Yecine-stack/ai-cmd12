@@ -1,0 +1,3 @@
+{"time": "2026-11-15T21:33:50.345326", "query": "is my firewall enabled", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T21:34:40.692312", "query": "create a folder called folder1", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T21:35:48.616378", "query": "create a folder called folder9", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}

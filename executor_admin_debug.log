@@ -15,3 +15,6 @@ IsUserAnAdmin=True  cmd=netsh advfirewall show allprofiles
 IsUserAnAdmin=True  cmd=ipconfig /all
 IsUserAnAdmin=True  cmd=ipconfig /all | findstr /i "adapter dns"
 IsUserAnAdmin=True  cmd=mkdir folder1
+IsUserAnAdmin=True  cmd=netsh advfirewall show allprofiles
+IsUserAnAdmin=True  cmd=mkdir folder1
+IsUserAnAdmin=True  cmd=mkdir folder9

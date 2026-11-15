@@ -243,40 +243,40 @@ def _build_command_prompt(allowlist_name, reference_text=""):
 
 
 def _format_previous_attempts(previous_attempts):
-    lines = []
-    for a in previous_attempts:
-        line = "  Attempt " + str(a["attempt"]) + ":  " + (a.get("command") or "")
-        if a.get("truncated"):
-            line += "   [truncated]"
-        elif a.get("rejected"):
-            line += "   [rejected]"
-        elif a.get("ok"):
-            line += "   [ok]"
-        else:
-            line += "   [FAILED]"
-        err = (a.get("error") or "").strip()
-        if err:
-            line += "\n      error: " + err
-        preview = (a.get("preview") or "").strip()
-        if preview and not err:
-            preview_clean = " ".join(preview.split())
-            if len(preview_clean) > 200:
-                preview_clean = preview_clean[:200] + "..."
-            line += "\n      preview: " + preview_clean
-        lines.append(line)
-    return "\n".join(lines)
+	lines = []
+	for a in previous_attempts:
+		line = "  Attempt " + str(a["attempt"]) + ":  " + (a.get("command") or "")
+		if a.get("truncated"):
+			line += "   [truncated]"
+		elif a.get("rejected"):
+			line += "   [rejected]"
+		elif a.get("ok"):
+			line += "   [ok]"
+		else:
+			line += "   [FAILED]"
+		err = (a.get("error") or "").strip()
+		if err:
+			line += "\n      error: " + err
+		preview = (a.get("preview") or "").strip()
+		if preview and not err:
+			preview_clean = " ".join(preview.split())
+			if len(preview_clean) > 200:
+				preview_clean = preview_clean[:200] + "..."
+			line += "\n      preview: " + preview_clean
+		lines.append(line)
+	return "\n".join(lines)
 
 
 def _build_retry_prompt(agent_label, original_query, previous_attempts,
                         mode="truncation", reference_text=""):
-    """
+	"""
     mode = "truncation"  -> previous attempts were too large; narrow the output.
     mode = "failure"     -> previous attempts errored; try a different command.
     """
-    attempts_text = _format_previous_attempts(previous_attempts)
+	attempts_text = _format_previous_attempts(previous_attempts)
 
-    if mode == "failure":
-        situation = (
+	if mode == "failure":
+		situation = (
             "These commands were already tried and FAILED. The error for each\n"
             "is shown above. Do NOT repeat any of them. Propose a SINGLE new\n"
             "command that might SUCCEED where the previous ones failed.\n"
@@ -293,8 +293,8 @@ def _build_retry_prompt(agent_label, original_query, previous_attempts,
             "Pick a DIFFERENT command. If the reference material below has a\n"
             "command that fits the user's request, prefer it.\n"
         )
-    else:
-        situation = (
+	else:
+		situation = (
             "ALL of the previous attempts produced output that was truncated\n"
             "(too large to show in full). Propose a SINGLE new command that\n"
             "will produce the same KIND of information with LESS output.\n"
@@ -311,11 +311,11 @@ def _build_retry_prompt(agent_label, original_query, previous_attempts,
             "Do NOT over-filter to the point where the output loses meaning.\n"
         )
 
-    reference_block = ""
-    if reference_text:
-        reference_block = "\n" + reference_text + "\n\n"
+	reference_block = ""
+	if reference_text:
+		reference_block = "\n" + reference_text + "\n\n"
 
-    return (
+	return (
         "You are the " + agent_label + " of a local OS diagnostic assistant.\n"
         "\n"
         "The user asked:\n"
@@ -445,28 +445,28 @@ def _build_assessment_prompt(agent_label, original_query, attempts):
 
 
 def _build_failure_assessment_prompt(agent_label, original_query, attempts):
-    """
+	"""
     Decide whether a failed attempt is worth retrying with a different
     command, or whether the failure is unrecoverable and we should give up.
     """
-    current = attempts[-1]
-    previous = attempts[:-1]
+	current = attempts[-1]
+	previous = attempts[:-1]
 
-    prev_text = ""
-    if previous:
-        lines = []
-        for a in previous:
-            line = "  #" + str(a["attempt"]) + ":  " + (a.get("command") or "")
-            err = (a.get("error") or "").strip()
-            if err:
-                line += "  -> " + err
-            lines.append(line)
-        prev_text = "Previous attempts:\n" + "\n".join(lines) + "\n\n"
+	prev_text = ""
+	if previous:
+		lines = []
+		for a in previous:
+			line = "  #" + str(a["attempt"]) + ":  " + (a.get("command") or "")
+			err = (a.get("error") or "").strip()
+			if err:
+				line += "  -> " + err
+			lines.append(line)
+		prev_text = "Previous attempts:\n" + "\n".join(lines) + "\n\n"
 
-    err = (current.get("error") or "").strip()
-    out = (current.get("output") or "").strip()
+	err = (current.get("error") or "").strip()
+	out = (current.get("output") or "").strip()
 
-    return (
+	return (
         "You are the " + agent_label + " of a local OS diagnostic assistant.\n"
         "\n"
         "The user asked:\n"
