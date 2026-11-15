@@ -216,6 +216,17 @@ def execute_command(cmd_json, allowlist_name, bypass_allowlist=False):
 			return _reject("unsafe characters in command", cmd_string)
 
 	start = time.time()
+	import ctypes as _ct
+	try:
+		_exec_admin = bool(_ct.windll.shell32.IsUserAnAdmin())
+	except Exception:
+		_exec_admin = False
+	try:
+		with open("executor_admin_debug.log", "a", encoding="utf-8") as _f:
+			_f.write("IsUserAnAdmin=" + str(_exec_admin) + "  cmd=" + cmd_string + "\n")
+	except Exception:
+		pass
+	print("[executor] IsUserAnAdmin from executor process:", _exec_admin)
 	try:
 		# shell=True allows pipes, redirects, and chaining. This is safe
 		# ONLY because every non-allowlisted command is shown verbatim in
@@ -229,6 +240,33 @@ def execute_command(cmd_json, allowlist_name, bypass_allowlist=False):
 			errors="replace",
 			timeout=TIMEOUT_SECONDS,
 		)
+	except subprocess.TimeoutExpired:
+		return {
+			"ok": False,
+			"rejected": False,
+			"command": cmd_string,
+			"output": None,
+			"error": "timeout after " + str(TIMEOUT_SECONDS) + "s",
+			"duration_s": round(time.time() - start, 3),
+		}
+	except FileNotFoundError:
+		return {
+			"ok": False,
+			"rejected": False,
+			"command": cmd_string,
+			"output": None,
+			"error": "command not found on system: " + base,
+			"duration_s": round(time.time() - start, 3),
+		}
+	except Exception as e:
+		return {
+			"ok": False,
+			"rejected": False,
+			"command": cmd_string,
+			"output": None,
+			"error": "execution error: " + str(e),
+			"duration_s": round(time.time() - start, 3),
+		}
 	except subprocess.TimeoutExpired:
 		return {
             "ok": False,

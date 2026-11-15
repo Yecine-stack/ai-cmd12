@@ -236,11 +236,11 @@ def _build_command_prompt(allowlist_name):
 
 
 def _build_retry_prompt(agent_label, original_query, previous_attempts):
-    attempts_text = "\n".join(
+	attempts_text = "\n".join(
         "  Attempt " + str(a["attempt"]) + ":  " + a["command"]
         for a in previous_attempts
     )
-    return (
+	return (
         "You are the " + agent_label + " of a local OS diagnostic assistant.\n"
         "\n"
         "The user asked:\n"
@@ -288,7 +288,7 @@ def _build_retry_prompt(agent_label, original_query, previous_attempts):
 
 
 def _build_assessment_prompt(agent_label, original_query, attempts):
-    """
+	"""
     Decide whether the current (truncated) attempt is good enough to answer,
     or whether another retry is needed.
 
@@ -296,28 +296,28 @@ def _build_assessment_prompt(agent_label, original_query, attempts):
     attempts are shown as (command, truncated) pairs only — C2 compact form.
     The current attempt's output is shown in full.
     """
-    current = attempts[-1]
-    previous = attempts[:-1]
+	current = attempts[-1]
+	previous = attempts[:-1]
 
-    if previous:
-        lines = []
-        for a in previous:
-            line = "  #" + str(a["attempt"]) + ":  " + a["command"]
-            line += " (truncated)" if a.get("truncated") else " (ok)"
-            preview = (a.get("preview") or "").strip()
-            if preview:
-                preview_clean = " ".join(preview.split())
-                if len(preview_clean) > 200:
-                    preview_clean = preview_clean[:200] + "..."
-                line += "\n      preview: " + preview_clean
-            lines.append(line)
-        prev_text = "Previous attempts:\n" + "\n".join(lines) + "\n\n"
-    else:
-        prev_text = ""
+	if previous:
+		lines = []
+		for a in previous:
+			line = "  #" + str(a["attempt"]) + ":  " + a["command"]
+			line += " (truncated)" if a.get("truncated") else " (ok)"
+			preview = (a.get("preview") or "").strip()
+			if preview:
+				preview_clean = " ".join(preview.split())
+				if len(preview_clean) > 200:
+					preview_clean = preview_clean[:200] + "..."
+				line += "\n      preview: " + preview_clean
+			lines.append(line)
+		prev_text = "Previous attempts:\n" + "\n".join(lines) + "\n\n"
+	else:
+		prev_text = ""
 
-    current_output = current.get("output") or ""
+	current_output = current.get("output") or ""
 
-    return (
+	return (
         "You are the " + agent_label + " of a local OS diagnostic assistant.\n"
         "\n"
         "The user asked:\n"

@@ -17,3 +17,8 @@
 {"time": "2026-11-15T19:22:28.868692", "query": "what are the IP addresses of my DNS servers", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
 {"time": "2026-11-15T19:25:49.001020", "query": "create a local user called demo1 with password P@ssw0rd123", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
 {"time": "2026-11-15T19:27:46.940653", "query": "create a local user called demo1 with password P@ssw0rd123", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T19:31:06.679411", "query": "create a user demo1 with password pass123", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T19:32:42.038947", "query": "create a user called demo1 with password pass123", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T19:35:09.996858", "query": "create a demo1 account with password pass123", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T19:36:48.949686", "query": "create a demo2 user with password pass123", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T19:42:44.615560", "query": "create a shortcut called demo on my desktop that opens notepad", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
