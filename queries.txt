@@ -3,5 +3,5 @@ can use 14B model
 what is my ip address
 is my firewall enabled
 
-what dns servers am i using
+what are the IP addresses of my DNS servers on my Wi-Fi adapter
 create a folder called folder1

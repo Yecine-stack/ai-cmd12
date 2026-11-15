@@ -1,5 +1,8 @@
+import ctypes
 import json
+import os
 import re
+import sys
 import time
 import uuid
 from datetime import datetime
@@ -12,9 +15,41 @@ from executor import execute_command
 from router import route as router_route
 
 
+def _is_admin():
+    try:
+        return ctypes.windll.shell32.IsUserAnAdmin()
+    except Exception:
+        return False
+
+
+def _relaunch_as_admin():
+    """
+    Re-launch this script with administrator rights via ShellExecuteW "runas".
+    Returns True if the elevated process was launched (caller should exit),
+    False if elevation failed (e.g. user denied UAC).
+    """
+    script = os.path.abspath(sys.argv[0])
+    params = " ".join('"' + arg + '"' for arg in sys.argv[1:])
+    try:
+        ret = ctypes.windll.shell32.ShellExecuteW(
+            None, "runas", sys.executable, '"' + script + '" ' + params, None, 1
+        )
+    except Exception:
+        return False
+    return ret > 32
+
+
+if not _is_admin():
+    if _relaunch_as_admin():
+        sys.exit(0)
+    else:
+        print("Elevation failed. UAC was denied or ShellExecuteW returned an error.")
+        sys.exit(1)
+
+
 app = Flask(__name__)
 
-MODEL = "qwen_7b_fullGPU:latest"
+MODEL = "qwen_14B_Q4_gpu44_9K:latest"
 
 client = ollama.Client(host="http://127.0.0.1:11434")
 

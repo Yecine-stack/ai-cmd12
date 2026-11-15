@@ -10,3 +10,10 @@
 {"time": "2026-11-15T19:09:49.355233", "query": "create a local user called demouser", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
 {"time": "2026-11-15T19:15:42.992353", "query": "disable the DEMO user account", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
 {"time": "2026-11-15T19:17:23.585998", "query": "I wanted to write a file into folder1 That says random stuff", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T19:20:33.708415", "query": "create a folder called folder2", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T19:20:50.508286", "query": "create a folder called folder2 on my desktop", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T19:21:15.091253", "query": "is my firwall enabled", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T19:21:33.484833", "query": "what is my ip address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-15T19:22:28.868692", "query": "what are the IP addresses of my DNS servers", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-15T19:25:49.001020", "query": "create a local user called demo1 with password P@ssw0rd123", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T19:27:46.940653", "query": "create a local user called demo1 with password P@ssw0rd123", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}

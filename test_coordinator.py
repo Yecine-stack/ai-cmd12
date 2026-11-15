@@ -38,7 +38,7 @@ from executor import execute_command
 from router import route as router_route
 
 
-MODEL = "qwen_7b_fullGPU:latest"
+MODEL = "qwen_14B_Q4_gpu44_9K:latest"
 TEMPERATURE = 0.3
 NUM_PREDICT = 400
 
