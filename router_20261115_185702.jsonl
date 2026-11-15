@@ -8,3 +8,5 @@
 {"time": "2026-11-15T19:06:33.826779", "query": "create a folder called folder1", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
 {"time": "2026-11-15T19:09:00.177603", "query": "who are les administrateurs de ce pc", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
 {"time": "2026-11-15T19:09:49.355233", "query": "create a local user called demouser", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T19:15:42.992353", "query": "disable the DEMO user account", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T19:17:23.585998", "query": "I wanted to write a file into folder1 That says random stuff", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}

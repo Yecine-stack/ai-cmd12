@@ -1,1 +1,7 @@
 can use 14B model
+
+what is my ip address
+is my firewall enabled
+
+what dns servers am i using
+create a folder called folder1
