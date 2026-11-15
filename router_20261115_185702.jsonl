@@ -1,0 +1,10 @@
+{"time": "2026-11-15T18:57:45.102014", "query": "what is my ip config", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-15T18:58:51.188069", "query": "is wfirewall open", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T18:59:15.983174", "query": "make a folder called first", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T19:02:10.521396", "query": "what dns servers am i using", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-15T19:03:25.099775", "query": "set an environment variable DEMO to hello", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T19:04:12.879531", "query": "who are the administrators on this pc", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T19:05:40.843196", "query": "create a folder called demo on my desktop", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T19:06:33.826779", "query": "create a folder called folder1", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T19:09:00.177603", "query": "who are les administrateurs de ce pc", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T19:09:49.355233", "query": "create a local user called demouser", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}

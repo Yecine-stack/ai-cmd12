@@ -96,9 +96,13 @@ ALLOWLISTS = {
 TIMEOUT_SECONDS = 15
 MAX_OUTPUT_CHARS = 4000
 
-# Any character outside this set is rejected before execution.
-# This protects against shell injection and against model escaping bugs.
-SAFE_CHARS_PATTERN = re.compile(r"[a-zA-Z0-9._\-/ ]+")
+# Allowlist-path commands (i.e. commands the model proposed that matched an
+# allowlist entry) must contain only this character set. This is defense in
+# depth: the allowlist already constrains the base command and args, but the
+# regex catches escaping bugs and whitespace/unicode surprises before the
+# shell sees them. The bypass path (user-approved verbatim) is exempt, because
+# the user has already seen and approved the exact string.
+SAFE_CHARS_PATTERN = re.compile(r"[a-zA-Z0-9._\-/ %\\=:]+")
 
 # "none" is a sentinel, not a real command. Reject it inside the command
 # allowlist but accept it as an explicit no-op.
@@ -205,6 +209,11 @@ def execute_command(cmd_json, allowlist_name, bypass_allowlist=False):
 					"duration_s": 0.0,
 					"truncated": False,
 				}
+
+		# Allowlist-path defense in depth: reject unsafe characters before
+		# the shell sees them. Bypass path is exempt (user approved verbatim).
+		if not SAFE_CHARS_PATTERN.fullmatch(cmd_string):
+			return _reject("unsafe characters in command", cmd_string)
 
 	start = time.time()
 	try:

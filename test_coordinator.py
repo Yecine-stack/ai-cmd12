@@ -14,6 +14,10 @@ If a command would need confirmation (not in allowlist), we record it as
 "needs_confirmation" but do NOT run it and do NOT prompt. This test only
 exercises the automatic path.
 
+Write queries (the last 5 in QUERIES) are specifically included to verify
+that the command prompt now PROPOSES write commands instead of returning
+"none". A write query that resolves to {"cmd": "none"} is a regression.
+
 Run:
   python test_coordinator.py
 
@@ -93,6 +97,17 @@ QUERIES = [
 	"tell me a joke",
 	"what time is it",
 	"what is 2 plus 2",
+
+	# --- write requests (5) ---
+	# These MUST record "needs_confirmation" (the model proposes a command,
+	# but the executor does not run it because it is not in the allowlist).
+	# They must NOT record "none" — that would mean the prompt is still
+	# blocking writes.
+	"create a folder called demo on my desktop",
+	"set an environment variable DEMO to hello",
+	"stop the spooler service",
+	"start the spooler service",
+	"create a new local user called testuser",
 ]
 
 
