@@ -242,52 +242,97 @@ def _build_command_prompt(allowlist_name, reference_text=""):
     )
 
 
-def _build_retry_prompt(agent_label, original_query, previous_attempts):
-	attempts_text = "\n".join(
-        "  Attempt " + str(a["attempt"]) + ":  " + a["command"]
-        for a in previous_attempts
-    )
-	return (
+def _format_previous_attempts(previous_attempts):
+    lines = []
+    for a in previous_attempts:
+        line = "  Attempt " + str(a["attempt"]) + ":  " + (a.get("command") or "")
+        if a.get("truncated"):
+            line += "   [truncated]"
+        elif a.get("rejected"):
+            line += "   [rejected]"
+        elif a.get("ok"):
+            line += "   [ok]"
+        else:
+            line += "   [FAILED]"
+        err = (a.get("error") or "").strip()
+        if err:
+            line += "\n      error: " + err
+        preview = (a.get("preview") or "").strip()
+        if preview and not err:
+            preview_clean = " ".join(preview.split())
+            if len(preview_clean) > 200:
+                preview_clean = preview_clean[:200] + "..."
+            line += "\n      preview: " + preview_clean
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _build_retry_prompt(agent_label, original_query, previous_attempts,
+                        mode="truncation", reference_text=""):
+    """
+    mode = "truncation"  -> previous attempts were too large; narrow the output.
+    mode = "failure"     -> previous attempts errored; try a different command.
+    """
+    attempts_text = _format_previous_attempts(previous_attempts)
+
+    if mode == "failure":
+        situation = (
+            "These commands were already tried and FAILED. The error for each\n"
+            "is shown above. Do NOT repeat any of them. Propose a SINGLE new\n"
+            "command that might SUCCEED where the previous ones failed.\n"
+            "\n"
+            "Reasons a command can fail:\n"
+            "- The command does not exist on this Windows build (try a different one).\n"
+            "- The argument is wrong (typo, wrong flag, wrong group name).\n"
+            "- It requires administrator rights (try a read-only alternative, or\n"
+            "  a command that does not need elevation).\n"
+            "- The target does not exist (wrong user, wrong service, wrong path).\n"
+            "- Locale: group names like Administrators are Administrateurs on\n"
+            "  French Windows. Prefer locale-independent commands.\n"
+            "\n"
+            "Pick a DIFFERENT command. If the reference material below has a\n"
+            "command that fits the user's request, prefer it.\n"
+        )
+    else:
+        situation = (
+            "ALL of the previous attempts produced output that was truncated\n"
+            "(too large to show in full). Propose a SINGLE new command that\n"
+            "will produce the same KIND of information with LESS output.\n"
+            "\n"
+            "Try a different approach:\n"
+            "- Use a more specific filter flag\n"
+            "- Use a different command that outputs less\n"
+            "- Combine filters with pipes (e.g. ipconfig /all | findstr /i adapter)\n"
+            "\n"
+            "Preserve context needed to interpret the result:\n"
+            "- For ipconfig: keep adapter names; use a single-word filter.\n"
+            "- For tasklist: keep the process names.\n"
+            "- For netstat: keep the header line.\n"
+            "Do NOT over-filter to the point where the output loses meaning.\n"
+        )
+
+    reference_block = ""
+    if reference_text:
+        reference_block = "\n" + reference_text + "\n\n"
+
+    return (
         "You are the " + agent_label + " of a local OS diagnostic assistant.\n"
         "\n"
         "The user asked:\n"
         "\n"
         "  \"" + original_query + "\"\n"
         "\n"
-        "You have already tried these commands, and ALL of them produced\n"
-        "output that was truncated (too large to show in full):\n"
-        "\n"
+        "Previous attempts:\n"
         + attempts_text + "\n"
         "\n"
-        "The truncated output is not visible to you. Propose a SINGLE new\n"
-        "command that will produce the same KIND of information with LESS\n"
-        "output than any of the previous attempts.\n"
-        "\n"
-        "Try a different approach:\n"
-        "- Use a more specific filter flag\n"
-        "- Use a different command that outputs less\n"
-        "- Combine filters with pipes (e.g. ipconfig /all | findstr /i adapter)\n"
-        "\n"
-        "IMPORTANT: You are on Windows. Use Windows CMD commands only.\n"
+        + situation
+        + reference_block
+        + "IMPORTANT: You are on Windows. Use Windows CMD commands only.\n"
         "Do NOT use Unix/Linux commands such as head, tail, grep, sed, awk,\n"
         "wc, cat, ls, chmod, chown, sudo, ps, kill, ln, touch, find. Use\n"
         "Windows equivalents: findstr (not grep), more (not head/tail),\n"
         "where (not which), dir (not ls), tasklist (not ps), taskkill (not\n"
         "kill), type (not cat).\n"
-        "\n"
-        "IMPORTANT: preserve the context needed to interpret the result.\n"
-        "- For ipconfig: keep adapter names. Use a single-word filter\n"
-        "  such as `findstr /i adapter` (no quotes needed). Examples:\n"
-        "  `ipconfig /all | findstr /i adapter`\n"
-        "  `ipconfig /all | findstr /i ipv4`\n"
-        "- For tasklist: keep the process names, do not over-filter to a\n"
-        "  single process unless the user asked for that one.\n"
-        "- For netstat: keep the header line.\n"
-        "Do NOT over-filter to the point where the output loses meaning.\n"
-        "Do NOT use quoted strings in your command; if a filter needs\n"
-        "multiple words, use separate findstr calls or a single word.\n"
-        "\n"
-        "Do NOT repeat any of the commands above.\n"
         "\n"
         "Output only JSON:\n"
         "{\"cmd\": \"<new command>\"}\n"
@@ -394,6 +439,73 @@ def _build_assessment_prompt(agent_label, original_query, attempts):
         "Output exactly ONE JSON object:\n"
         "  {\"action\": \"answer\", \"reason\": \"<why the visible output is enough>\"}\n"
         "  {\"action\": \"retry\", \"reason\": \"<what specific data is missing>\"}\n"
+        "\n"
+        "Do NOT output anything else.\n"
+    )
+
+
+def _build_failure_assessment_prompt(agent_label, original_query, attempts):
+    """
+    Decide whether a failed attempt is worth retrying with a different
+    command, or whether the failure is unrecoverable and we should give up.
+    """
+    current = attempts[-1]
+    previous = attempts[:-1]
+
+    prev_text = ""
+    if previous:
+        lines = []
+        for a in previous:
+            line = "  #" + str(a["attempt"]) + ":  " + (a.get("command") or "")
+            err = (a.get("error") or "").strip()
+            if err:
+                line += "  -> " + err
+            lines.append(line)
+        prev_text = "Previous attempts:\n" + "\n".join(lines) + "\n\n"
+
+    err = (current.get("error") or "").strip()
+    out = (current.get("output") or "").strip()
+
+    return (
+        "You are the " + agent_label + " of a local OS diagnostic assistant.\n"
+        "\n"
+        "The user asked:\n"
+        "\n"
+        "  \"" + original_query + "\"\n"
+        "\n"
+        + prev_text
+        + "The current attempt was:\n"
+        "  #" + str(current["attempt"]) + ":  " + (current.get("command") or "") + "\n"
+        "\n"
+        "It FAILED. Error:\n"
+        "  " + (err or "(no error message)") + "\n"
+        "\n"
+        "Visible output (may be empty):\n"
+        "----- BEGIN -----\n"
+        + out + "\n"
+        "----- END -----\n"
+        "\n"
+        "Decide: is this failure RECOVERABLE with a different command, or\n"
+        "should we give up and report the error to the user?\n"
+        "\n"
+        "RECOVERABLE examples:\n"
+        "  - Wrong argument / typo / wrong flag -> a corrected command may work.\n"
+        "  - 'The specified local group does not exist' -> try the locale\n"
+        "    variant (Administrateurs) or a broader command (bare net localgroup).\n"
+        "  - 'The system cannot find the file specified' -> wrong path or name;\n"
+        "    a different command may find it.\n"
+        "  - A read-only alternative exists that does not need elevation.\n"
+        "\n"
+        "UNRECOVERABLE examples:\n"
+        "  - 'Access is denied' / 'requires elevation' and no read-only\n"
+        "    alternative answers the question -> give up.\n"
+        "  - 'command not found' and no other allowed command does the job.\n"
+        "  - The request is fundamentally impossible on this system.\n"
+        "  - The same error has already appeared in 2 or more previous attempts.\n"
+        "\n"
+        "Output exactly ONE JSON object:\n"
+        "  {\"action\": \"retry\", \"reason\": \"<why a different command may succeed>\"}\n"
+        "  {\"action\": \"give_up\", \"reason\": \"<why retrying cannot help>\"}\n"
         "\n"
         "Do NOT output anything else.\n"
     )

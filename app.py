@@ -10,7 +10,7 @@ from datetime import datetime
 from flask import Flask, request, jsonify, render_template, Response, stream_with_context
 import ollama
 
-from agents import AGENTS, _build_retry_prompt, _build_assessment_prompt
+from agents import AGENTS, _build_retry_prompt, _build_assessment_prompt, _build_failure_assessment_prompt
 from executor import execute_command
 from router import route as router_route
 from rag import retrieve_for_agent, format_for_prompt
@@ -267,8 +267,8 @@ def _interpret(agent, user_message, attempts, cap_hit, last_rejected):
 
 
 def _make_attempt_dict(attempt_num, result):
-	output = result.get("output") or ""
-	return {
+    output = result.get("output") or ""
+    return {
         "attempt": attempt_num,
         "command": result.get("command") or "",
         "ok": result.get("ok"),
@@ -278,7 +278,33 @@ def _make_attempt_dict(attempt_num, result):
         "output_len": len(output),
         "output": output,
         "preview": output[:200],
+        "error": result.get("error"),
     }
+
+
+def _assess_failure(agent_label, user_message, attempts):
+    """
+    Ask the model whether the failed attempt is recoverable (retry) or
+    unrecoverable (give up). Defaults to "give_up" on any error, which is
+    the safe choice: don't burn attempts on a model that can't decide.
+    """
+    prompt = _build_failure_assessment_prompt(agent_label, user_message, attempts)
+    messages = [
+        {"role": "system", "content": prompt},
+        {"role": "user", "content": "Decide now. Output only the JSON."},
+    ]
+    try:
+        raw = call_model(messages)
+    except Exception:
+        return "give_up"
+
+    parsed, _ = parse_json_lenient(raw)
+    if not isinstance(parsed, dict):
+        return "give_up"
+    action = parsed.get("action")
+    if action not in ("retry", "give_up"):
+        return "give_up"
+    return action
 
 
 def _assess(agent_label, user_message, attempts):
@@ -356,6 +382,12 @@ def chat():
 				"type": "rag",
 			})
 
+	# ---- Determine retry mode from previous attempt ----
+	retry_mode = "truncation"
+	prev = attempts_so_far[-1] if attempts_so_far else None
+	if prev is not None and not prev.get("truncated") and not prev.get("ok"):
+		retry_mode = "failure"
+
 	# ---- Build command prompt ----
 	if attempt_num == 1:
 		messages_for_command = build_messages(agent["command_prompt"])
@@ -372,10 +404,13 @@ def chat():
 			})
 		messages_for_command.append({"role": "user", "content": user_message})
 	else:
-		retry_prompt = _build_retry_prompt(label, user_message, attempts_so_far)
+		retry_prompt = _build_retry_prompt(
+			label, user_message, attempts_so_far,
+			mode=retry_mode, reference_text=reference_text,
+		)
 		messages_for_command = [
 			{"role": "system", "content": retry_prompt},
-			{"role": "user", "content": "Propose the next narrower command now."},
+			{"role": "user", "content": "Propose the next command now."},
 		]
 
 	try:
@@ -422,17 +457,40 @@ def chat():
 	attempt = _make_attempt_dict(attempt_num, result)
 	attempts = attempts_so_far + [attempt]
 
+	# ---- Failure + budget left? -> failure assessor decides retry/give_up ----
+	if (not attempt["ok"]) and (not attempt["rejected"]) and attempt_num < MAX_ATTEMPTS:
+		assessment = _assess_failure(label, user_message, attempts)
+		log_entry({
+			"time": datetime.now().isoformat(),
+			"agent": agent_name,
+			"user": user_message,
+			"attempt_num": attempt_num,
+			"assessment": assessment,
+			"type": "failure_assessment",
+		})
+		if assessment == "retry":
+			return jsonify({
+				"type": "retry",
+				"attempt": attempt,
+				"attempts_so_far": attempts,
+				"agent": agent_name,
+				"agent_label": label,
+				"routing_mode": routing_mode,
+				"router_fallback": router_fallback,
+			})
+		# give_up falls through to final interpretation
+
 	# ---- Truncated + budget left? -> assess whether to retry ----
 	if attempt["truncated"] and attempt_num < MAX_ATTEMPTS:
 		assessment = _assess(label, user_message, attempts)
 		log_entry({
-            "time": datetime.now().isoformat(),
-            "agent": agent_name,
-            "user": user_message,
-            "attempt_num": attempt_num,
-            "assessment": assessment,
-            "type": "assessment",
-        })
+			"time": datetime.now().isoformat(),
+			"agent": agent_name,
+			"user": user_message,
+			"attempt_num": attempt_num,
+			"assessment": assessment,
+			"type": "assessment",
+		})
 		if assessment == "answer":
 			cap_hit = False
 			interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
@@ -603,17 +661,40 @@ def confirm():
 	attempt = _make_attempt_dict(attempt_num, result)
 	attempts = attempts_so_far + [attempt]
 
+	# ---- Failure + budget left? -> failure assessor decides retry/give_up ----
+	if (not attempt["ok"]) and (not attempt["rejected"]) and attempt_num < MAX_ATTEMPTS:
+		assessment = _assess_failure(label, user_message, attempts)
+		log_entry({
+			"time": datetime.now().isoformat(),
+			"agent": agent_name,
+			"user": user_message,
+			"attempt_num": attempt_num,
+			"assessment": assessment,
+			"type": "failure_assessment",
+		})
+		if assessment == "retry":
+			return jsonify({
+				"type": "retry",
+				"attempt": attempt,
+				"attempts_so_far": attempts,
+				"agent": agent_name,
+				"agent_label": label,
+				"routing_mode": "manual",
+				"router_fallback": False,
+			})
+		# give_up falls through to final interpretation
+
 	# If truncated and budget remains, assess whether to retry.
 	if attempt["truncated"] and attempt_num < MAX_ATTEMPTS:
 		assessment = _assess(label, user_message, attempts)
 		log_entry({
-            "time": datetime.now().isoformat(),
-            "agent": agent_name,
-            "user": user_message,
-            "attempt_num": attempt_num,
-            "assessment": assessment,
-            "type": "assessment",
-        })
+			"time": datetime.now().isoformat(),
+			"agent": agent_name,
+			"user": user_message,
+			"attempt_num": attempt_num,
+			"assessment": assessment,
+			"type": "assessment",
+		})
 		if assessment == "answer":
 			cap_hit = False
 			interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])

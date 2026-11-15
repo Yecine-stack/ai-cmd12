@@ -10,3 +10,8 @@ IsUserAnAdmin=True  cmd=ipconfig
 IsUserAnAdmin=True  cmd=ipconfig /all
 IsUserAnAdmin=True  cmd=ipconfig /all | findstr /i adapter
 IsUserAnAdmin=True  cmd=powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%USERPROFILE%\Desktop\notepad.lnk'); $s.TargetPath='C:\Windows\System32\notepad.exe'; $s.Save()"
+IsUserAnAdmin=True  cmd=powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%USERPROFILE%\Desktop\demo.lnk'); $s.TargetPath='C:\Windows\System32\notepad.exe'; $s.Save()"
+IsUserAnAdmin=True  cmd=netsh advfirewall show allprofiles
+IsUserAnAdmin=True  cmd=ipconfig /all
+IsUserAnAdmin=True  cmd=ipconfig /all | findstr /i "adapter dns"
+IsUserAnAdmin=True  cmd=mkdir folder1

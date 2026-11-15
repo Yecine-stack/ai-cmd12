@@ -238,16 +238,27 @@ def _interpret(agent, user_message, attempts, cap_hit, last_rejected):
             "content": "[the requested command was rejected by the allowlist: "
                     + str(last_cmd_name) + "]",
         })
-	elif last_cmd_name == "none" or not tool_output:
+	elif last_cmd_name == "none":
 		messages.append({
-            "role": "user",
-            "content": "[no command was executed for this request]",
-        })
+			"role": "user",
+			"content": "[no command was executed for this request]",
+		})
+	elif not tool_output:
+		messages.append({
+			"role": "user",
+			"content": (
+				"TOOL OUTPUT (" + last_cmd_name + "): [the command ran "
+				+ "successfully and produced no output. For a write command "
+				+ "like mkdir, setx, sc stop, or a PowerShell .Save(), this "
+				+ "means the operation succeeded. Do NOT say the command was "
+				+ "not run or that you cannot do it.]"
+			),
+		})
 	else:
 		messages.append({
-            "role": "user",
-            "content": "TOOL OUTPUT (" + last_cmd_name + "):\n" + tool_output,
-        })
+			"role": "user",
+			"content": "TOOL OUTPUT (" + last_cmd_name + "):\n" + tool_output,
+		})
 
 	try:
 		return call_model(messages)

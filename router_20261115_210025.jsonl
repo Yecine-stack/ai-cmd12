@@ -1,0 +1,6 @@
+{"time": "2026-11-15T21:01:15.469980", "query": "create a shortcut that opens notepad", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T21:02:10.007540", "query": "is my firewall enabled", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T21:06:35.694666", "query": "is my firewall enabled", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-15T21:07:03.275417", "query": "what are the IP addresses of my DNS servers on my Wi-Fi adapter", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-15T21:09:52.575553", "query": "create a folder called folder1", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-15T21:11:54.039091", "query": "create a folder called folder1", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
