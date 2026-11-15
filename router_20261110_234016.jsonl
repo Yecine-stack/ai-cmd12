@@ -1,5 +1,0 @@
-{"time": "2026-11-10T23:40:31.867715", "query": "what is my ip address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
-{"time": "2026-11-10T23:40:54.839118", "query": "what processes are now running", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
-{"time": "2026-11-10T23:41:29.230997", "query": "I want to know my ip address, Note the Vmware IP address my real address of my real machine", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
-{"time": "2026-11-10T23:41:44.219780", "query": "I want to know my ip address, Note the Vmware IP address my real address of my real machine", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
-{"time": "2026-11-10T23:42:26.611354", "query": "I want to know my ip address, not the Vmware IP address , I want my real address of my real machine", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}

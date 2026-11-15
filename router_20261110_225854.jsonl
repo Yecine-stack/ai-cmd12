@@ -1,2 +1,0 @@
-{"time": "2026-11-10T22:59:22.118188", "query": "What is my IP address?", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
-{"time": "2026-11-10T22:59:46.083746", "query": "what is my ip address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}

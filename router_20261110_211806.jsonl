@@ -1,1 +1,0 @@
-{"time": "2026-11-10T21:18:24.092936", "query": "I want you to show me the process that has taken most of the memory.", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}

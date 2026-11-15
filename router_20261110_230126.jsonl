@@ -1,6 +1,0 @@
-{"time": "2026-11-10T23:01:42.041077", "query": "What is my IP address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
-{"time": "2026-11-10T23:02:03.014762", "query": "What is my IP address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
-{"time": "2026-11-10T23:02:27.614974", "query": "What is my IP address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
-{"time": "2026-11-10T23:03:44.393090", "query": "what is my ip address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
-{"time": "2026-11-10T23:07:20.317017", "query": "what is my ip address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
-{"time": "2026-11-10T23:08:05.904598", "query": "what processes I have running", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}

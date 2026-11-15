@@ -1,6 +1,0 @@
-{"time": "2026-11-10T21:06:11.476887", "query": "What are my GPU stats?", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
-{"time": "2026-11-10T21:06:21.282559", "query": "Check my firewall status", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
-{"time": "2026-11-10T21:08:31.847480", "query": "check my firewall status", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
-{"time": "2026-11-10T21:09:00.563206", "query": "Clear the DNS cache", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
-{"time": "2026-11-10T21:10:55.228082", "query": "Show me processes with a specific filter", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
-{"time": "2026-11-10T21:11:49.769074", "query": "can you Show me processes that is taking most of memory", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
