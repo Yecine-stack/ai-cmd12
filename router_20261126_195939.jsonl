@@ -5,3 +5,11 @@
 {"time": "2026-11-26T20:05:35.340266", "query": "what is my ip address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
 {"time": "2026-11-26T20:06:23.583491", "query": "check cpu and ram usage and identify the heaviest processes", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
 {"time": "2026-11-26T20:07:05.805359", "query": "check free disk space on the system drive", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-26T20:08:32.653600", "query": "show ip configuration for the primary network adapter", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T20:10:02.273934", "query": "check cpu and ram usage and identify the heaviest processes", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-26T20:10:41.368716", "query": "check cpu and ram usage and identify the heaviest processes", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-26T20:11:16.454710", "query": "check free disk space on the system drive", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-26T20:11:44.407768", "query": "show listening ports and active connections", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T20:13:29.791920", "query": "list local user accounts and administrators", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-26T20:16:05.530819", "query": "check network usage by process", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T20:17:41.311071", "query": "identify the process with the highest network activity", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}

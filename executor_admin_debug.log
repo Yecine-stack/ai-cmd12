@@ -26,3 +26,14 @@ IsUserAnAdmin=True  cmd=systeminfo
 IsUserAnAdmin=True  cmd=tasklist /FI "CPUUsage gt 0" /FI "MemUsage gt 0" /FO LIST | findstr /i "ProcessName CPUUsage MemUsage"
 IsUserAnAdmin=True  cmd=systeminfo
 IsUserAnAdmin=True  cmd=ipconfig
+IsUserAnAdmin=True  cmd=ipconfig
+IsUserAnAdmin=True  cmd=systeminfo
+IsUserAnAdmin=True  cmd=tasklist /FI "STATUS=EPROCESS" /FO LIST | findstr /i "PID CPU MEM ImageName"
+IsUserAnAdmin=True  cmd=tasklist /fo csv /nh | findstr /i mem
+IsUserAnAdmin=True  cmd=fsutil volume diskfree c:
+IsUserAnAdmin=True  cmd=netstat -an
+IsUserAnAdmin=True  cmd=net user
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano | findstr /R /C:"LISTENING" /C:"ESTABLISHED"
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano | findstr /i "LISTENING"
