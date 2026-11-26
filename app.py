@@ -166,16 +166,73 @@ def build_messages(command_prompt):
 	return messages
 
 
-def call_model(messages):
-	response = client.chat(
-        model=MODEL,
-        messages=messages,
-        options={
-            "temperature": TEMPERATURE,
-            "num_predict": NUM_PREDICT,
-        },
-    )
-	return response["message"]["content"]
+PROMPTS_LOG_PATH = "llm_prompts.log"
+
+
+def _log_prompt(tag, source, messages):
+    """
+    Append the full prompt (all messages) to llm_prompts.log for inspection.
+    Format: a header, then each message as [i] ROLE: content, then a separator.
+    Does NOT raise.
+    """
+    try:
+        with open(PROMPTS_LOG_PATH, "a", encoding="utf-8") as f:
+            f.write("=" * 80 + "\n")
+            f.write("time: " + datetime.now().isoformat() + "\n")
+            f.write("tag: " + str(tag) + "   source: " + str(source) + "\n")
+            f.write("num_messages: " + str(len(messages)) + "\n")
+            f.write("-" * 80 + "\n")
+            for i, m in enumerate(messages):
+                role = m.get("role", "?")
+                content = m.get("content", "")
+                f.write("[" + str(i) + "] " + role.upper() + ":\n")
+                f.write(content if isinstance(content, str) else str(content))
+                f.write("\n\n")
+            f.write("=" * 80 + "\n\n")
+    except Exception:
+        pass
+
+
+def call_model(messages, _tag="unknown"):
+    start = time.time()
+    _log_prompt(_tag, "app", messages)
+    try:
+        response = client.chat(
+            model=MODEL,
+            messages=messages,
+            options={
+                "temperature": TEMPERATURE,
+                "num_predict": NUM_PREDICT,
+            },
+        )
+        elapsed = round(time.time() - start, 3)
+        # Ollama returns timing stats in the response when available.
+        eval_count = response.get("eval_count")
+        prompt_eval_count = response.get("prompt_eval_count")
+        log_entry({
+            "time": datetime.now().isoformat(),
+            "type": "llm_call",
+            "source": "app",
+            "tag": _tag,
+            "duration_s": elapsed,
+            "model": MODEL,
+            "prompt_msgs": len(messages),
+            "eval_count": eval_count,
+            "prompt_eval_count": prompt_eval_count,
+        })
+        return response["message"]["content"]
+    except Exception as e:
+        elapsed = round(time.time() - start, 3)
+        log_entry({
+            "time": datetime.now().isoformat(),
+            "type": "llm_call",
+            "source": "app",
+            "tag": _tag,
+            "duration_s": elapsed,
+            "model": MODEL,
+            "error": str(e),
+        })
+        raise
 
 
 def log_entry(entry):
@@ -636,7 +693,7 @@ def _interpret(agent, user_message, attempts, cap_hit, last_rejected):
         })
 
 	try:
-		return call_model(messages)
+		return call_model(messages, _tag="interpret")
 	except Exception as e:
 		return "[interpreter failed: " + str(e) + "]"
 
@@ -669,7 +726,7 @@ def _assess_failure(agent_label, user_message, attempts):
         {"role": "user", "content": "Decide now. Output only the JSON."},
     ]
 	try:
-		raw = call_model(messages)
+		raw = call_model(messages, _tag="assess_failure")
 	except Exception:
 		return "give_up"
 
@@ -693,7 +750,7 @@ def _assess(agent_label, user_message, attempts):
         {"role": "user", "content": "Decide now. Output only the JSON."},
     ]
     try:
-        raw = call_model(messages)
+        raw = call_model(messages, _tag="assess_truncation")
     except Exception:
         return "retry"
 
@@ -849,7 +906,7 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
             ]
 
         try:
-            command_raw = call_model(messages_for_command)
+            command_raw = call_model(messages_for_command, _tag="propose_command_loop")
         except Exception as e:
             interpretation = "[command model call failed: " + str(e) + "]"
             return {
@@ -890,6 +947,15 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
                 "agent": agent_name,
                 "agent_label": label,
             }
+
+        log_entry({
+            "time": datetime.now().isoformat(),
+            "type": "command_proposed",
+            "agent": agent_name,
+            "subtask": user_message,
+            "attempt_num": attempt_num,
+            "command": cmd_string,
+        })
 
         result = execute_command(parsed, allowlist_name)
 
@@ -1067,12 +1133,12 @@ def chat():
             mode=retry_mode, reference_text=reference_text,
         )
 		messages_for_command = [
-            {"role": "system", "content": retry_prompt},
-            {"role": "user", "content": "Propose the next command now."},
-        ]
+			{"role": "system", "content": retry_prompt},
+			{"role": "user", "content": "Propose the next command now."},
+		]
 
 	try:
-		command_raw = call_model(messages_for_command)
+		command_raw = call_model(messages_for_command, _tag="propose_command_chat")
 	except Exception as e:
 		return jsonify({"type": "error", "message": "Command model call failed: " + str(e)}), 500
 

@@ -54,3 +54,7 @@ IsUserAnAdmin=True  cmd=netstat -ano
 IsUserAnAdmin=True  cmd=netstat -ano
 IsUserAnAdmin=True  cmd=netstat -ano
 IsUserAnAdmin=True  cmd=tasklist /fo csv
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=tasklist /svc
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=tasklist /fo csv
