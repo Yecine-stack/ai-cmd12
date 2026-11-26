@@ -192,9 +192,37 @@ def log_entry(entry):
 		pass
 
 
+PROMPTS_LOG_PATH = "llm_prompts.log"
+
+
+def _log_prompt(tag, source, messages):
+    """
+    Append the full prompt (all messages) to llm_prompts.log for inspection.
+    Format: a header, then each message as [i] ROLE: content, then a separator.
+    Does NOT raise.
+    """
+    try:
+        with open(PROMPTS_LOG_PATH, "a", encoding="utf-8") as f:
+            f.write("=" * 80 + "\n")
+            f.write("time: " + datetime.now().isoformat() + "\n")
+            f.write("tag: " + str(tag) + "   source: " + str(source) + "\n")
+            f.write("num_messages: " + str(len(messages)) + "\n")
+            f.write("-" * 80 + "\n")
+            for i, m in enumerate(messages):
+                role = m.get("role", "?")
+                content = m.get("content", "")
+                f.write("[" + str(i) + "] " + role.upper() + ":\n")
+                f.write(content if isinstance(content, str) else str(content))
+                f.write("\n\n")
+            f.write("=" * 80 + "\n\n")
+    except Exception:
+        pass
+
+
 def _call_model(messages, num_predict=NUM_PREDICT, _tag="unknown"):
     import time as _time
     start = _time.time()
+    _log_prompt(_tag, "coordinator", messages)
     try:
         response = client.chat(
             model=MODEL,

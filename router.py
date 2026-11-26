@@ -6,7 +6,7 @@ from datetime import datetime
 import ollama
 
 
-MODEL = "qwen_14B_Q4_gpu44_9K:latest"
+MODEL = "qwen_7b_fullGPU:latest"
 
 TEMPERATURE = 0.2
 NUM_PREDICT = 100

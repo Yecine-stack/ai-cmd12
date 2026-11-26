@@ -59,7 +59,7 @@ print("=" * 50)
 
 app = Flask(__name__)
 
-MODEL = "qwen_14B_Q4_gpu44_9K:latest"
+MODEL = "qwen_7b_fullGPU:latest"
 
 client = ollama.Client(host="http://127.0.0.1:11434")
 

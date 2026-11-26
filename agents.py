@@ -369,22 +369,36 @@ def _build_assessment_prompt(agent_label, original_query, attempts):
 
 	current_output = current.get("output") or ""
 
+	# Trim the visible output for the assessment prompt. The assessment only
+	# needs to classify the OUTPUT SHAPE (KEY-VALUE / LIST / GROUPED) and see
+	# whether the specific field the user asked about is present. Feeding the
+	# full 12k-char output makes the model prefill for over a minute with no
+	# decision-quality gain. Keep the head and note the truncation.
+	ASSESS_MAX_CHARS = 1500
+	assess_visible = current_output
+	if len(assess_visible) > ASSESS_MAX_CHARS:
+		assess_visible = (
+			assess_visible[:ASSESS_MAX_CHARS]
+			+ "\n... [trimmed for assessment; "
+			+ str(len(current_output)) + " chars total]"
+		)
+
 	return (
-        "You are the " + agent_label + " of a local OS diagnostic assistant.\n"
-        "\n"
-        "The user asked:\n"
-        "\n"
-        "  \"" + original_query + "\"\n"
-        "\n"
-        + prev_text
-        + "The current attempt was:\n"
-        "  #" + str(current["attempt"]) + ":  " + current["command"] + "\n"
-        "\n"
-        "Its output was truncated. Here is what is VISIBLE:\n"
-        "\n"
-        "----- BEGIN VISIBLE OUTPUT -----\n"
-        + current_output + "\n"
-        "----- END VISIBLE OUTPUT -----\n"
+		"You are the " + agent_label + " of a local OS diagnostic assistant.\n"
+		"\n"
+		"The user asked:\n"
+		"\n"
+		"  \"" + original_query + "\"\n"
+		"\n"
+		+ prev_text
+		+ "The current attempt was:\n"
+		"  #" + str(current["attempt"]) + ":  " + current["command"] + "\n"
+		"\n"
+		"Its output was truncated. Here is what is VISIBLE:\n"
+		"\n"
+		"----- BEGIN VISIBLE OUTPUT -----\n"
+		+ assess_visible + "\n"
+		"----- END VISIBLE OUTPUT -----\n"
         "\n"
         "Decide: is the visible output enough to answer the user's question,\n"
         "or is the answer likely in the part that was cut off?\n"
