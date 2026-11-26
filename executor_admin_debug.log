@@ -25,3 +25,4 @@ IsUserAnAdmin=True  cmd=ipconfig
 IsUserAnAdmin=True  cmd=systeminfo
 IsUserAnAdmin=True  cmd=tasklist /FI "CPUUsage gt 0" /FI "MemUsage gt 0" /FO LIST | findstr /i "ProcessName CPUUsage MemUsage"
 IsUserAnAdmin=True  cmd=systeminfo
+IsUserAnAdmin=True  cmd=ipconfig

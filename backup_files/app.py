@@ -298,13 +298,235 @@ def _routing(data):
 
 
 def _format_blackboard_for_prompt():
-	"""Render the blackboard as a compact block for the interpreter prompt."""
-	if not BLACKBOARD:
-		return ""
-	lines = ["Findings from previous agents on this query:"]
-	for f in BLACKBOARD:
-		lines.append("- [" + (f.get("agent") or "?") + "] " + (f.get("finding") or ""))
-	return "\n".join(lines)
+    """Render the blackboard as a compact block for the interpreter prompt."""
+    if not BLACKBOARD:
+        return ""
+    lines = ["Findings from previous agents on this query:"]
+    for f in BLACKBOARD:
+        lines.append("- [" + (f.get("agent") or "?") + "] " + (f.get("finding") or ""))
+    return "\n".join(lines)
+
+
+def _plan_response(plan_id, plan, extra=None):
+    """
+    Build the JSON body the frontend (or curl) sees for a plan step.
+    Includes enough state that the caller can drive the plan forward
+    without re-deriving anything.
+    """
+    body = {
+        "type": "plan",
+        "plan_id": plan_id,
+        "query": plan["query"],
+        "subtasks": plan["subtasks"],
+        "findings": plan["findings"],
+        "index": plan["index"],
+        "status": plan["status"],
+    }
+    if plan.get("final_answer"):
+        body["final_answer"] = plan["final_answer"]
+    if plan.get("denied_subtasks"):
+        body["denied_subtasks"] = plan["denied_subtasks"]
+    if extra:
+        body.update(extra)
+    return body
+
+
+def _record_finding(plan, agent_name, subtask, command, output, finding):
+    plan["findings"].append({
+        "agent": agent_name,
+        "subtask": subtask,
+        "command": command,
+        "output": output,
+        "finding": finding,
+    })
+
+
+def _finalize_plan(plan_id):
+    """Synthesize the final answer and mark the plan done."""
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return None
+    final = coordinator.synthesize(plan["query"], plan["findings"])
+    plan["final_answer"] = final
+    plan["status"] = "done"
+    log_entry({
+        "time": datetime.now().isoformat(),
+        "type": "plan_final",
+        "plan_id": plan_id,
+        "query": plan["query"],
+        "findings": plan["findings"],
+        "final_answer": final,
+    })
+    return plan
+
+
+def _run_next_subtask(plan_id):
+    """
+    Execute the next subtask of a plan, sequentially.
+
+    Returns a dict describing what happened:
+    - {"type": "plan", ...}                     plan advanced, more subtasks remain
+    - {"type": "plan", "final_answer": "...", ...}  plan finished
+    - {"type": "needs_confirmation", "plan_id", "nonce", "command", ...}
+    """
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return {"type": "error", "message": "plan not found or expired"}
+
+    if plan["status"] == "done":
+        return _plan_response(plan_id, plan)
+
+    # If index is past the end, finalize.
+    if plan["index"] >= len(plan["subtasks"]):
+        _finalize_plan(plan_id)
+        return _plan_response(plan_id, plan)
+
+    subtask = plan["subtasks"][plan["index"]]
+
+    # Route the subtask.
+    agent_name, router_fallback = coordinator.route_subtask(subtask)
+
+    # Run the loop.
+    loop_result = run_agent_loop(agent_name, subtask, max_attempts=MAX_ATTEMPTS)
+
+    if loop_result["status"] == "needs_confirmation":
+        # Park the plan: store the in-flight subtask, remember the nonce.
+        nonce = loop_result["nonce"]
+        PENDING[nonce]["plan_id"] = plan_id
+        PENDING[nonce]["plan_subtask"] = subtask
+        plan["status"] = "awaiting_confirmation"
+        plan["current"] = {
+            "agent": agent_name,
+            "router_fallback": router_fallback,
+            "subtask": subtask,
+            "nonce": nonce,
+            "attempts": loop_result.get("attempts", []),
+        }
+        return {
+            "type": "needs_confirmation",
+            "plan_id": plan_id,
+            "nonce": nonce,
+            "command": loop_result["command"],
+            "subtask": subtask,
+            "agent": agent_name,
+            "agent_label": _agent_label(agent_name),
+            "ttl_seconds": PENDING_TTL,
+            "attempt_num": len(loop_result.get("attempts", [])) + 1,
+            "attempts_so_far": loop_result.get("attempts", []),
+        }
+
+    # loop_result["status"] == "final"
+    attempts = loop_result.get("attempts", [])
+    last = attempts[-1] if attempts else None
+    command = last.get("command") if last else ""
+    output = last.get("output") if last else ""
+    interpretation = loop_result.get("interpretation") or ""
+
+    _record_finding(plan, agent_name, subtask, command, output, interpretation)
+    plan["index"] += 1
+    plan["current"] = None
+    plan["status"] = "running"
+
+    # Early-stop check.
+    remaining = plan["subtasks"][plan["index"]:]
+    if remaining:
+        done = coordinator.check_done(plan["query"], plan["findings"], remaining)
+        if done:
+            plan["index"] = len(plan["subtasks"])
+    _finalize_if_done(plan_id)
+
+    return _plan_response(plan_id, plan)
+
+
+def _finalize_if_done(plan_id):
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return
+    if plan["index"] >= len(plan["subtasks"]) and plan["status"] != "done":
+        _finalize_plan(plan_id)
+
+
+def _resume_plan_after_denial(plan_id):
+    """
+    Called from /plan/confirm when the user denied a command.
+    Records the subtask as denied, advances the index, and continues.
+    """
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return None
+
+    current = plan.get("current") or {}
+    subtask = current.get("subtask") or ""
+    agent_name = current.get("agent") or "system"
+
+    _record_finding(
+        plan, agent_name, subtask,
+        "(denied)", "", "[command denied by user — subtask skipped]",
+    )
+    plan.setdefault("denied_subtasks", []).append(subtask)
+    plan["index"] += 1
+    plan["current"] = None
+    plan["status"] = "running"
+
+    _finalize_if_done(plan_id)
+    return _run_next_subtask(plan_id)
+
+
+def _resume_plan_after_allow(plan_id, nonce, decision):
+    """
+    Called from /plan/confirm when the user allowed a command.
+    Executes it, records the attempt, advances the plan.
+    """
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return None
+
+    entry = PENDING.pop(nonce, None)
+    if entry is None:
+        return {"type": "error", "message": "confirmation expired or invalid"}
+
+    current = plan.get("current") or {}
+    subtask = current.get("subtask") or ""
+    agent_name = current.get("agent") or "system"
+    command_string = entry.get("command") or ""
+    attempts_so_far = entry.get("attempts_so_far", [])
+
+    if agent_name not in AGENTS:
+        return {"type": "error", "message": "unknown agent: " + agent_name}
+
+    agent = AGENTS[agent_name]
+    allowlist_name = agent["allowlist_name"]
+
+    result = execute_command(
+        {"cmd": command_string},
+        allowlist_name,
+        bypass_allowlist=True,
+    )
+
+    attempt_num = len(attempts_so_far) + 1
+    attempt = _make_attempt_dict(attempt_num, result)
+    attempts = attempts_so_far + [attempt]
+
+    # Failure assessment on the allow path (same logic as /confirm).
+    if (not attempt["ok"]) and (not attempt["rejected"]) and attempt_num < MAX_ATTEMPTS:
+        assessment = _assess_failure(_agent_label(agent_name), subtask, attempts)
+        if assessment == "retry":
+            # Re-run the loop from scratch for this subtask.
+            plan["current"] = None
+            plan["status"] = "running"
+            return _run_next_subtask(plan_id)
+
+    output = attempt.get("output") or ""
+    cap_hit = attempt["truncated"] and attempt_num >= MAX_ATTEMPTS
+    interpretation = _interpret(agent, subtask, attempts, cap_hit, attempt["rejected"])
+
+    _record_finding(plan, agent_name, subtask, command_string, output, interpretation)
+    plan["index"] += 1
+    plan["current"] = None
+    plan["status"] = "running"
+
+    _finalize_if_done(plan_id)
+    return _run_next_subtask(plan_id)
 
 
 def _interpret(agent, user_message, attempts, cap_hit, last_rejected):
@@ -927,6 +1149,126 @@ def chat():
         "routing_mode": routing_mode,
         "router_fallback": router_fallback,
     })
+
+
+@app.route("/plan", methods=["POST"])
+def plan_start():
+    """
+    Start a sequential multi-subtask plan for a user query.
+
+    Body: {"message": "<query>"}
+    Response: a plan step (see _plan_response) or a needs_confirmation.
+    """
+    _cleanup_plans()
+
+    data = request.get_json(silent=True) or {}
+    user_message = (data.get("message") or "").strip()
+
+    if not user_message:
+        return jsonify({"type": "error", "message": "Empty message"}), 400
+
+    plan_result = coordinator.plan(user_message)
+    subtasks = plan_result.get("subtasks") or [user_message]
+
+    plan_id = uuid.uuid4().hex
+    PLANS[plan_id] = {
+        "query": user_message,
+        "subtasks": subtasks,
+        "findings": [],
+        "index": 0,
+        "status": "running",
+        "current": None,
+        "created_at": time.time(),
+    }
+
+    log_entry({
+        "time": datetime.now().isoformat(),
+        "type": "plan_start",
+        "plan_id": plan_id,
+        "query": user_message,
+        "subtasks": subtasks,
+        "planner_fallback": plan_result.get("fallback", False),
+    })
+
+    step = _run_next_subtask(plan_id)
+    if step.get("type") == "error":
+        return jsonify(step), 500
+    return jsonify(step)
+
+
+@app.route("/plan/continue", methods=["POST"])
+def plan_continue():
+    """
+    Advance a parked plan. Used after a confirmation resolves, or to
+    resume a plan that stopped mid-step (e.g. after a network glitch).
+
+    Body: {"plan_id": "<id>"}
+    """
+    _cleanup_plans()
+
+    data = request.get_json(silent=True) or {}
+    plan_id = (data.get("plan_id") or "").strip()
+
+    if not plan_id:
+        return jsonify({"type": "error", "message": "missing plan_id"}), 400
+
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return jsonify({"type": "error", "message": "plan not found or expired"}), 404
+
+    if plan["status"] == "awaiting_confirmation":
+        return jsonify({
+            "type": "error",
+            "message": "plan is awaiting confirmation; use /plan/confirm",
+        }), 400
+
+    if plan["status"] == "done":
+        return jsonify(_plan_response(plan_id, plan))
+
+    step = _run_next_subtask(plan_id)
+    if step.get("type") == "error":
+        return jsonify(step), 500
+    return jsonify(step)
+
+
+@app.route("/plan/confirm", methods=["POST"])
+def plan_confirm():
+    """
+    Resolve a confirmation for a plan-scoped command.
+
+    Body: {"plan_id": "<id>", "nonce": "<hex>", "decision": "allow"|"deny"}
+    """
+    _cleanup_plans()
+
+    data = request.get_json(silent=True) or {}
+    plan_id = (data.get("plan_id") or "").strip()
+    nonce = (data.get("nonce") or "").strip()
+    decision = (data.get("decision") or "").strip().lower()
+
+    if not plan_id or not nonce or decision not in ("allow", "deny"):
+        return jsonify({"type": "error", "message": "invalid plan_id, nonce, or decision"}), 400
+
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return jsonify({"type": "error", "message": "plan not found or expired"}), 404
+
+    if plan["status"] != "awaiting_confirmation":
+        return jsonify({"type": "error", "message": "plan is not awaiting confirmation"}), 400
+
+    current = plan.get("current") or {}
+    if current.get("nonce") != nonce:
+        return jsonify({"type": "error", "message": "nonce does not match the parked plan"}), 400
+
+    if decision == "deny":
+        step = _resume_plan_after_denial(plan_id)
+    else:
+        step = _resume_plan_after_allow(plan_id, nonce, decision)
+
+    if step is None:
+        return jsonify({"type": "error", "message": "plan resume failed"}), 500
+    if step.get("type") == "error":
+        return jsonify(step), 500
+    return jsonify(step)
 
 
 @app.route("/confirm", methods=["POST"])

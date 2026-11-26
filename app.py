@@ -386,8 +386,22 @@ def _run_next_subtask(plan_id):
     # Route the subtask.
     agent_name, router_fallback = coordinator.route_subtask(subtask)
 
+    # Build plan context so the command-proposer is anchored to this subtask
+    # and does not drift to a command shaped by an earlier subtask.
+    plan_context = _format_plan_context(plan["subtasks"], plan["index"], plan["findings"])
+
+    # If resuming from a confirmation, seed attempts.
+    resume_attempts = None
+    if plan.get("current") and plan["current"].get("subtask") == subtask:
+        resume_attempts = plan["current"].get("attempts")
+
     # Run the loop.
-    loop_result = run_agent_loop(agent_name, subtask, max_attempts=MAX_ATTEMPTS)
+    loop_result = run_agent_loop(
+        agent_name, subtask,
+        max_attempts=MAX_ATTEMPTS,
+        plan_context=plan_context,
+        attempts_so_far=resume_attempts,
+    )
 
     if loop_result["status"] == "needs_confirmation":
         # Park the plan: store the in-flight subtask, remember the nonce.
@@ -511,10 +525,45 @@ def _resume_plan_after_allow(plan_id, nonce, decision):
     if (not attempt["ok"]) and (not attempt["rejected"]) and attempt_num < MAX_ATTEMPTS:
         assessment = _assess_failure(_agent_label(agent_name), subtask, attempts)
         if assessment == "retry":
-            # Re-run the loop from scratch for this subtask.
-            plan["current"] = None
-            plan["status"] = "running"
-            return _run_next_subtask(plan_id)
+            # Resume the SAME subtask, carrying prior attempts so the
+            # attempt budget is not reset.
+            plan_context = _format_plan_context(
+                plan["subtasks"], plan["index"], plan["findings"]
+            )
+            loop_result = run_agent_loop(
+                agent_name, subtask,
+                max_attempts=MAX_ATTEMPTS,
+                plan_context=plan_context,
+                attempts_so_far=attempts,
+            )
+            if loop_result["status"] == "needs_confirmation":
+                nonce2 = loop_result["nonce"]
+                PENDING[nonce2]["plan_id"] = plan_id
+                PENDING[nonce2]["plan_subtask"] = subtask
+                plan["status"] = "awaiting_confirmation"
+                plan["current"] = {
+                    "agent": agent_name,
+                    "subtask": subtask,
+                    "nonce": nonce2,
+                    "attempts": loop_result.get("attempts", attempts),
+                }
+                return {
+                    "type": "needs_confirmation",
+                    "plan_id": plan_id,
+                    "nonce": nonce2,
+                    "command": loop_result["command"],
+                    "subtask": subtask,
+                    "agent": agent_name,
+                    "agent_label": _agent_label(agent_name),
+                    "ttl_seconds": PENDING_TTL,
+                    "attempt_num": len(loop_result.get("attempts", [])) + 1,
+                    "attempts_so_far": loop_result.get("attempts", []),
+                }
+            # Loop reached a final state; fall through and record it.
+            attempts = loop_result.get("attempts", attempts)
+            last2 = attempts[-1] if attempts else None
+            command_string = last2.get("command") if last2 else command_string
+            attempt = last2 if last2 else attempt
 
     output = attempt.get("output") or ""
     cap_hit = attempt["truncated"] and attempt_num >= MAX_ATTEMPTS
@@ -652,14 +701,49 @@ def _assess(agent_label, user_message, attempts):
     return action
 
 
-def run_agent_loop(agent_name, user_message, max_attempts=None):
+def _format_plan_context(subtasks, index, findings):
+    """
+    Build a compact block describing what this plan has already established,
+    so the command-proposer is anchored to the CURRENT subtask and does not
+    drift to a command shaped by an earlier subtask.
+
+    Returns "" when there is no prior context (first subtask).
+    """
+    if index <= 0 or not findings:
+        return ""
+
+    lines = ["This is part of a multi-step diagnostic plan for the user."]
+    lines.append("Subtasks already executed:")
+    for i, f in enumerate(findings):
+        lines.append(
+            "  " + str(i + 1) + ". " + (f.get("subtask") or "")
+            + "  ->  " + (f.get("finding") or "")[:200]
+        )
+    lines.append("")
+    lines.append("The CURRENT subtask you must propose a command for is:")
+    lines.append("  " + subtasks[index])
+    lines.append("")
+    lines.append("Propose a command that answers the CURRENT subtask.")
+    lines.append("Do NOT propose a command that repeats an earlier subtask.")
+    lines.append("Do NOT be influenced by the commands used for earlier subtasks.")
+    return "\n".join(lines)
+
+
+def run_agent_loop(agent_name, user_message, max_attempts=None,
+                plan_context="", attempts_so_far=None):
     """
     Run the full propose -> execute -> assess -> retry loop for ONE agent
     on ONE message, server-side, synchronously.
 
     This is the server-side equivalent of the client-driven /chat loop.
-    It is used by the plan executor (Batch 4). /chat keeps its existing
-    client-driven mechanism; that is intentional, not an oversight.
+    It is used by the plan executor. /chat keeps its existing client-driven
+    mechanism; that is intentional, not an oversight.
+
+    plan_context     : optional string prepended to the command prompt to
+                    anchor the model to the current subtask.
+    attempts_so_far  : optional list of prior attempts for THIS subtask,
+                    used when resuming after a confirmation so the
+                    attempt budget is not reset.
 
     Returns a dict:
         {
@@ -697,29 +781,31 @@ def run_agent_loop(agent_name, user_message, max_attempts=None):
     label = _agent_label(agent_name)
     allowlist_name = agent["allowlist_name"]
 
-    # ---- RAG retrieval (attempt 1 only) ----
-    reference_text = ""
-    try:
-        refs = retrieve_for_agent(agent_name, user_message, k=3)
-        reference_text = format_for_prompt(refs)
-        log_entry({
-            "time": datetime.now().isoformat(),
-            "agent": agent_name,
-            "user": user_message,
-            "rag_ids": [d.get("id") for d in refs],
-            "rag_empty": not bool(reference_text),
-            "type": "rag",
-        })
-    except Exception as e:
-        log_entry({
-            "time": datetime.now().isoformat(),
-            "agent": agent_name,
-            "user": user_message,
-            "rag_error": str(e),
-            "type": "rag",
-        })
+    # Seed attempts from prior state if this subtask is being resumed.
+    attempts = list(attempts_so_far) if attempts_so_far else []
 
-    attempts = []
+    # ---- RAG retrieval (only when starting a subtask fresh) ----
+    reference_text = ""
+    if not attempts:
+        try:
+            refs = retrieve_for_agent(agent_name, user_message, k=3)
+            reference_text = format_for_prompt(refs)
+            log_entry({
+                "time": datetime.now().isoformat(),
+                "agent": agent_name,
+                "user": user_message,
+                "rag_ids": [d.get("id") for d in refs],
+                "rag_empty": not bool(reference_text),
+                "type": "rag",
+            })
+        except Exception as e:
+            log_entry({
+                "time": datetime.now().isoformat(),
+                "agent": agent_name,
+                "user": user_message,
+                "rag_error": str(e),
+                "type": "rag",
+            })
 
     while len(attempts) < max_attempts:
         attempt_num = len(attempts) + 1
@@ -744,6 +830,8 @@ def run_agent_loop(agent_name, user_message, max_attempts=None):
                         + "the allowlist and examples."
                     ),
                 })
+            if plan_context:
+                messages_for_command.append({"role": "user", "content": plan_context})
             messages_for_command.append({"role": "user", "content": user_message})
         else:
             retry_prompt = _build_retry_prompt(
@@ -863,7 +951,6 @@ def run_agent_loop(agent_name, user_message, max_attempts=None):
                     "agent": agent_name,
                     "agent_label": label,
                 }
-            # else continue to next attempt
             continue
 
         # ---- Final ----

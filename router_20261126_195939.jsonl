@@ -2,3 +2,6 @@
 {"time": "2026-11-26T20:00:30.453642", "query": "show ip configuration for the primary network adapter", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
 {"time": "2026-11-26T20:01:06.041873", "query": "check cpu and ram usage and identify the heaviest processes", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
 {"time": "2026-11-26T20:03:08.465263", "query": "check cpu and ram usage and identify the heaviest processes", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-26T20:05:35.340266", "query": "what is my ip address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T20:06:23.583491", "query": "check cpu and ram usage and identify the heaviest processes", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-26T20:07:05.805359", "query": "check free disk space on the system drive", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
