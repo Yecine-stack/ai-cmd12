@@ -1,0 +1,1 @@
+{"time": "2026-11-26T19:48:27.230169", "query": "what is my ip address", "raw": "{\"subtasks\": [\"show ip configuration for the primary network adapter\"]}", "parse_method": "direct", "subtasks": ["show ip configuration for the primary network adapter"], "fallback": false, "type": "plan"}

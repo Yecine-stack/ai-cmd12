@@ -1,0 +1,4 @@
+{"time": "2026-11-26T19:59:53.672249", "query": "what is my ip address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T20:00:30.453642", "query": "show ip configuration for the primary network adapter", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T20:01:06.041873", "query": "check cpu and ram usage and identify the heaviest processes", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-26T20:03:08.465263", "query": "check cpu and ram usage and identify the heaviest processes", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}

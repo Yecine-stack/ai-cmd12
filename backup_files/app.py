@@ -14,6 +14,7 @@ from agents import AGENTS, _build_retry_prompt, _build_assessment_prompt, _build
 from executor import execute_command
 from router import route as router_route
 from rag import retrieve_for_agent, format_for_prompt
+import coordinator
 
 
 def _is_admin():
@@ -91,6 +92,21 @@ PENDING_TTL = 60
 # Phase 1: single-agent dispatch means this holds at most one entry per
 # query, but the shape is ready for more.
 BLACKBOARD = []
+
+# Plans: sequential multi-subtask plans driven by coordinator.py.
+# Key is a UUID plan_id; value is:
+#   {
+#     "query": str,
+#     "subtasks": [str, ...],
+#     "findings": [ {agent, subtask, command, output, finding}, ... ],
+#     "index": int,            # next subtask to run
+#     "status": "running" | "awaiting_confirmation" | "done",
+#     "current": dict | None,  # in-flight subtask state (agent, attempts, ...)
+#     "created_at": float,
+#   }
+# Entries expire after PLAN_TTL seconds of inactivity.
+PLANS = {}
+PLAN_TTL = 600
 
 
 def parse_json_lenient(raw):
@@ -176,11 +192,24 @@ def trim_history():
 
 
 def _cleanup_pending():
-	"""Drop expired PENDING entries. Called opportunistically."""
-	now = time.time()
-	expired = [k for k, v in PENDING.items() if v["expires_at"] < now]
-	for k in expired:
-		PENDING.pop(k, None)
+    """Drop expired PENDING entries. Called opportunistically."""
+    now = time.time()
+    expired = [k for k, v in PENDING.items() if v["expires_at"] < now]
+    for k in expired:
+        PENDING.pop(k, None)
+
+
+def _cleanup_plans():
+    """Drop expired or finished PLANS entries. Called opportunistically."""
+    now = time.time()
+    expired = []
+    for k, v in PLANS.items():
+        if v.get("status") == "done":
+            expired.append(k)
+        elif now - v.get("created_at", 0) > PLAN_TTL:
+            expired.append(k)
+    for k in expired:
+        PLANS.pop(k, None)
 
 
 def _sse(name, data):
@@ -199,6 +228,52 @@ def _agent_label(agent_name):
 @app.route("/")
 def index():
 	return render_template("index.html")
+
+
+@app.route("/blackboard", methods=["GET"])
+def blackboard_debug():
+	"""Read-only debug view of the current blackboard."""
+	rows = []
+	for i, f in enumerate(BLACKBOARD):
+		rows.append(
+            "<div class='entry'>"
+            "<div class='entry-head'>"
+            "<span class='badge'>#" + str(i + 1) + "</span>"
+            "<span class='agent'>" + (f.get("agent") or "?") + "</span>"
+            "</div>"
+            "<div class='label'>command</div>"
+            "<pre class='cmd'>" + (f.get("command") or "") + "</pre>"
+            "<div class='label'>output</div>"
+            "<pre class='out'>" + (f.get("output") or "(empty)") + "</pre>"
+            "<div class='label'>finding</div>"
+            "<div class='finding'>" + (f.get("finding") or "(empty)") + "</div>"
+            "</div>"
+        )
+	body = "\n".join(rows) if rows else "<p class='empty'>Blackboard is empty. Run a query first.</p>"
+	html = (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+        "<title>Blackboard</title>"
+        "<style>"
+        "body{font-family:system-ui,sans-serif;background:#f5f5f5;color:#222;margin:0;padding:24px;}"
+        "h1{font-size:1.2rem;margin:0 0 4px 0;}"
+        ".sub{color:#666;font-size:.85rem;margin-bottom:18px;}"
+        ".count{display:inline-block;background:#2563eb;color:#fff;padding:2px 8px;border-radius:10px;font-size:.8rem;margin-left:8px;}"
+        ".entry{background:#fff;border:1px solid #ddd;border-radius:8px;padding:14px 16px;margin-bottom:14px;}"
+        ".entry-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;}"
+        ".badge{background:#e5e7eb;color:#374151;font-size:.75rem;padding:2px 7px;border-radius:6px;}"
+        ".agent{font-weight:600;color:#1f2937;}"
+        ".label{font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:#6b7280;margin:8px 0 4px 0;}"
+        "pre{background:#f9fafb;border:1px solid #eee;border-radius:6px;padding:8px 10px;font-size:.82rem;white-space:pre-wrap;word-break:break-all;margin:0;max-height:180px;overflow:auto;}"
+        ".cmd{background:#fefce8;border-color:#fde68a;}"
+        ".finding{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:8px 10px;font-size:.9rem;line-height:1.5;}"
+        ".empty{color:#888;}"
+        "</style></head><body>"
+        "<h1>Blackboard <span class='count'>" + str(len(BLACKBOARD)) + " entries</span></h1>"
+        "<div class='sub'>Read-only view. Refreshes on reload. Cleared on /clear and on a new query.</div>"
+        + body +
+        "</body></html>"
+    )
+	return html
 
 
 @app.route("/clear", methods=["POST"])
@@ -332,27 +407,270 @@ def _assess_failure(agent_label, user_message, attempts):
 
 
 def _assess(agent_label, user_message, attempts):
-	"""
+    """
     Ask the model whether the current truncated attempt is sufficient.
     Returns "answer" or "retry". On any failure, defaults to "retry" (safe).
     """
-	prompt = _build_assessment_prompt(agent_label, user_message, attempts)
-	messages = [
+    prompt = _build_assessment_prompt(agent_label, user_message, attempts)
+    messages = [
         {"role": "system", "content": prompt},
         {"role": "user", "content": "Decide now. Output only the JSON."},
     ]
-	try:
-		raw = call_model(messages)
-	except Exception:
-		return "retry"
+    try:
+        raw = call_model(messages)
+    except Exception:
+        return "retry"
 
-	parsed, _ = parse_json_lenient(raw)
-	if not isinstance(parsed, dict):
-		return "retry"
-	action = parsed.get("action")
-	if action not in ("answer", "retry"):
-		return "retry"
-	return action
+    parsed, _ = parse_json_lenient(raw)
+    if not isinstance(parsed, dict):
+        return "retry"
+    action = parsed.get("action")
+    if action not in ("answer", "retry"):
+        return "retry"
+    return action
+
+
+def run_agent_loop(agent_name, user_message, max_attempts=None):
+    """
+    Run the full propose -> execute -> assess -> retry loop for ONE agent
+    on ONE message, server-side, synchronously.
+
+    This is the server-side equivalent of the client-driven /chat loop.
+    It is used by the plan executor (Batch 4). /chat keeps its existing
+    client-driven mechanism; that is intentional, not an oversight.
+
+    Returns a dict:
+        {
+            "status": "final" | "needs_confirmation",
+            "attempts": [...],
+            "interpretation": str,      # present only when status == "final"
+            "cap_hit": bool,            # present only when status == "final"
+            "stopped_by_assessment": bool,   # present only when status == "final"
+            "denied": bool,             # present only when status == "final"
+            "command": str,             # present only when status == "needs_confirmation"
+            "nonce": str,               # present only when status == "needs_confirmation"
+            "agent": str,
+            "agent_label": str,
+        }
+
+    Never raises. On any model or execution error, returns a final result
+    with an error interpretation so the caller can continue.
+    """
+    if max_attempts is None:
+        max_attempts = MAX_ATTEMPTS
+
+    if agent_name not in AGENTS:
+        return {
+            "status": "final",
+            "attempts": [],
+            "interpretation": "[unknown agent: " + str(agent_name) + "]",
+            "cap_hit": False,
+            "stopped_by_assessment": False,
+            "denied": False,
+            "agent": agent_name,
+            "agent_label": _agent_label(agent_name),
+        }
+
+    agent = AGENTS[agent_name]
+    label = _agent_label(agent_name)
+    allowlist_name = agent["allowlist_name"]
+
+    # ---- RAG retrieval (attempt 1 only) ----
+    reference_text = ""
+    try:
+        refs = retrieve_for_agent(agent_name, user_message, k=3)
+        reference_text = format_for_prompt(refs)
+        log_entry({
+            "time": datetime.now().isoformat(),
+            "agent": agent_name,
+            "user": user_message,
+            "rag_ids": [d.get("id") for d in refs],
+            "rag_empty": not bool(reference_text),
+            "type": "rag",
+        })
+    except Exception as e:
+        log_entry({
+            "time": datetime.now().isoformat(),
+            "agent": agent_name,
+            "user": user_message,
+            "rag_error": str(e),
+            "type": "rag",
+        })
+
+    attempts = []
+
+    while len(attempts) < max_attempts:
+        attempt_num = len(attempts) + 1
+
+        # ---- Determine retry mode from previous attempt ----
+        retry_mode = "truncation"
+        prev = attempts[-1] if attempts else None
+        if prev is not None and not prev.get("truncated") and not prev.get("ok"):
+            retry_mode = "failure"
+
+        # ---- Build command prompt ----
+        if attempt_num == 1:
+            messages_for_command = build_messages(agent["command_prompt"])
+            if reference_text:
+                messages_for_command.insert(1, {
+                    "role": "system",
+                    "content": (
+                        reference_text
+                        + "\n\nIf the reference material above contains a command "
+                        + "that fits the user's request, use it verbatim (same "
+                        + "command string). If no reference matches, choose from "
+                        + "the allowlist and examples."
+                    ),
+                })
+            messages_for_command.append({"role": "user", "content": user_message})
+        else:
+            retry_prompt = _build_retry_prompt(
+                label, user_message, attempts,
+                mode=retry_mode, reference_text=reference_text,
+            )
+            messages_for_command = [
+                {"role": "system", "content": retry_prompt},
+                {"role": "user", "content": "Propose the next command now."},
+            ]
+
+        try:
+            command_raw = call_model(messages_for_command)
+        except Exception as e:
+            interpretation = "[command model call failed: " + str(e) + "]"
+            return {
+                "status": "final",
+                "attempts": attempts,
+                "interpretation": interpretation,
+                "cap_hit": False,
+                "stopped_by_assessment": False,
+                "denied": False,
+                "agent": agent_name,
+                "agent_label": label,
+            }
+
+        parsed, method = parse_json_lenient(command_raw)
+        if parsed is None:
+            interpretation = "[command parse error: " + method + "]"
+            return {
+                "status": "final",
+                "attempts": attempts,
+                "interpretation": interpretation,
+                "cap_hit": False,
+                "stopped_by_assessment": False,
+                "denied": False,
+                "agent": agent_name,
+                "agent_label": label,
+            }
+
+        cmd_string = parsed.get("cmd") if isinstance(parsed, dict) else None
+        if not isinstance(cmd_string, str):
+            interpretation = "[invalid command shape: no cmd string]"
+            return {
+                "status": "final",
+                "attempts": attempts,
+                "interpretation": interpretation,
+                "cap_hit": False,
+                "stopped_by_assessment": False,
+                "denied": False,
+                "agent": agent_name,
+                "agent_label": label,
+            }
+
+        result = execute_command(parsed, allowlist_name)
+
+        # ---- Confirmation needed -> return to caller to park and prompt ----
+        if result.get("needs_confirmation"):
+            _cleanup_pending()
+            nonce = uuid.uuid4().hex
+            PENDING[nonce] = {
+                "command": result["command"],
+                "agent": agent_name,
+                "allowlist_name": allowlist_name,
+                "user_message": user_message,
+                "attempts_so_far": attempts,
+                "expires_at": time.time() + PENDING_TTL,
+            }
+            return {
+                "status": "needs_confirmation",
+                "attempts": attempts,
+                "command": result["command"],
+                "nonce": nonce,
+                "agent": agent_name,
+                "agent_label": label,
+            }
+
+        attempt = _make_attempt_dict(attempt_num, result)
+        attempts = attempts + [attempt]
+
+        # ---- Failure + budget left? -> failure assessor decides retry/give_up ----
+        if (not attempt["ok"]) and (not attempt["rejected"]) and attempt_num < max_attempts:
+            assessment = _assess_failure(label, user_message, attempts)
+            log_entry({
+                "time": datetime.now().isoformat(),
+                "agent": agent_name,
+                "user": user_message,
+                "attempt_num": attempt_num,
+                "assessment": assessment,
+                "type": "failure_assessment",
+            })
+            if assessment == "retry":
+                continue
+            # give_up falls through to final interpretation
+
+        # ---- Truncated + budget left? -> assess whether to retry ----
+        if attempt["truncated"] and attempt_num < max_attempts:
+            assessment = _assess(label, user_message, attempts)
+            log_entry({
+                "time": datetime.now().isoformat(),
+                "agent": agent_name,
+                "user": user_message,
+                "attempt_num": attempt_num,
+                "assessment": assessment,
+                "type": "assessment",
+            })
+            if assessment == "answer":
+                cap_hit = False
+                interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
+                return {
+                    "status": "final",
+                    "attempts": attempts,
+                    "interpretation": interpretation,
+                    "cap_hit": False,
+                    "stopped_by_assessment": True,
+                    "denied": False,
+                    "agent": agent_name,
+                    "agent_label": label,
+                }
+            # else continue to next attempt
+            continue
+
+        # ---- Final ----
+        cap_hit = attempt["truncated"] and attempt_num >= max_attempts
+        interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
+        return {
+            "status": "final",
+            "attempts": attempts,
+            "interpretation": interpretation,
+            "cap_hit": cap_hit,
+            "stopped_by_assessment": False,
+            "denied": False,
+            "agent": agent_name,
+            "agent_label": label,
+        }
+
+    # ---- Budget exhausted without a final return (defensive) ----
+    cap_hit = True
+    interpretation = _interpret(agent, user_message, attempts, cap_hit, False)
+    return {
+        "status": "final",
+        "attempts": attempts,
+        "interpretation": interpretation,
+        "cap_hit": True,
+        "stopped_by_assessment": False,
+        "denied": False,
+        "agent": agent_name,
+        "agent_label": label,
+    }
 
 
 @app.route("/chat", methods=["POST"])

@@ -18,3 +18,10 @@ IsUserAnAdmin=True  cmd=mkdir folder1
 IsUserAnAdmin=True  cmd=netsh advfirewall show allprofiles
 IsUserAnAdmin=True  cmd=mkdir folder1
 IsUserAnAdmin=True  cmd=mkdir folder9
+IsUserAnAdmin=True  cmd=ipconfig
+IsUserAnAdmin=True  cmd=mkdir %USERPROFILE%\Desktop\demo
+IsUserAnAdmin=True  cmd=ipconfig
+IsUserAnAdmin=True  cmd=ipconfig
+IsUserAnAdmin=True  cmd=systeminfo
+IsUserAnAdmin=True  cmd=tasklist /FI "CPUUsage gt 0" /FI "MemUsage gt 0" /FO LIST | findstr /i "ProcessName CPUUsage MemUsage"
+IsUserAnAdmin=True  cmd=systeminfo

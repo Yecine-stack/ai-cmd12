@@ -14,6 +14,7 @@ from agents import AGENTS, _build_retry_prompt, _build_assessment_prompt, _build
 from executor import execute_command
 from router import route as router_route
 from rag import retrieve_for_agent, format_for_prompt
+import coordinator
 
 
 def _is_admin():
@@ -91,6 +92,21 @@ PENDING_TTL = 60
 # Phase 1: single-agent dispatch means this holds at most one entry per
 # query, but the shape is ready for more.
 BLACKBOARD = []
+
+# Plans: sequential multi-subtask plans driven by coordinator.py.
+# Key is a UUID plan_id; value is:
+#   {
+#     "query": str,
+#     "subtasks": [str, ...],
+#     "findings": [ {agent, subtask, command, output, finding}, ... ],
+#     "index": int,            # next subtask to run
+#     "status": "running" | "awaiting_confirmation" | "done",
+#     "current": dict | None,  # in-flight subtask state (agent, attempts, ...)
+#     "created_at": float,
+#   }
+# Entries expire after PLAN_TTL seconds of inactivity.
+PLANS = {}
+PLAN_TTL = 600
 
 
 def parse_json_lenient(raw):
@@ -176,11 +192,24 @@ def trim_history():
 
 
 def _cleanup_pending():
-	"""Drop expired PENDING entries. Called opportunistically."""
-	now = time.time()
-	expired = [k for k, v in PENDING.items() if v["expires_at"] < now]
-	for k in expired:
-		PENDING.pop(k, None)
+    """Drop expired PENDING entries. Called opportunistically."""
+    now = time.time()
+    expired = [k for k, v in PENDING.items() if v["expires_at"] < now]
+    for k in expired:
+        PENDING.pop(k, None)
+
+
+def _cleanup_plans():
+    """Drop expired or finished PLANS entries. Called opportunistically."""
+    now = time.time()
+    expired = []
+    for k, v in PLANS.items():
+        if v.get("status") == "done":
+            expired.append(k)
+        elif now - v.get("created_at", 0) > PLAN_TTL:
+            expired.append(k)
+    for k in expired:
+        PLANS.pop(k, None)
 
 
 def _sse(name, data):
@@ -269,13 +298,235 @@ def _routing(data):
 
 
 def _format_blackboard_for_prompt():
-	"""Render the blackboard as a compact block for the interpreter prompt."""
-	if not BLACKBOARD:
-		return ""
-	lines = ["Findings from previous agents on this query:"]
-	for f in BLACKBOARD:
-		lines.append("- [" + (f.get("agent") or "?") + "] " + (f.get("finding") or ""))
-	return "\n".join(lines)
+    """Render the blackboard as a compact block for the interpreter prompt."""
+    if not BLACKBOARD:
+        return ""
+    lines = ["Findings from previous agents on this query:"]
+    for f in BLACKBOARD:
+        lines.append("- [" + (f.get("agent") or "?") + "] " + (f.get("finding") or ""))
+    return "\n".join(lines)
+
+
+def _plan_response(plan_id, plan, extra=None):
+    """
+    Build the JSON body the frontend (or curl) sees for a plan step.
+    Includes enough state that the caller can drive the plan forward
+    without re-deriving anything.
+    """
+    body = {
+        "type": "plan",
+        "plan_id": plan_id,
+        "query": plan["query"],
+        "subtasks": plan["subtasks"],
+        "findings": plan["findings"],
+        "index": plan["index"],
+        "status": plan["status"],
+    }
+    if plan.get("final_answer"):
+        body["final_answer"] = plan["final_answer"]
+    if plan.get("denied_subtasks"):
+        body["denied_subtasks"] = plan["denied_subtasks"]
+    if extra:
+        body.update(extra)
+    return body
+
+
+def _record_finding(plan, agent_name, subtask, command, output, finding):
+    plan["findings"].append({
+        "agent": agent_name,
+        "subtask": subtask,
+        "command": command,
+        "output": output,
+        "finding": finding,
+    })
+
+
+def _finalize_plan(plan_id):
+    """Synthesize the final answer and mark the plan done."""
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return None
+    final = coordinator.synthesize(plan["query"], plan["findings"])
+    plan["final_answer"] = final
+    plan["status"] = "done"
+    log_entry({
+        "time": datetime.now().isoformat(),
+        "type": "plan_final",
+        "plan_id": plan_id,
+        "query": plan["query"],
+        "findings": plan["findings"],
+        "final_answer": final,
+    })
+    return plan
+
+
+def _run_next_subtask(plan_id):
+    """
+    Execute the next subtask of a plan, sequentially.
+
+    Returns a dict describing what happened:
+    - {"type": "plan", ...}                     plan advanced, more subtasks remain
+    - {"type": "plan", "final_answer": "...", ...}  plan finished
+    - {"type": "needs_confirmation", "plan_id", "nonce", "command", ...}
+    """
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return {"type": "error", "message": "plan not found or expired"}
+
+    if plan["status"] == "done":
+        return _plan_response(plan_id, plan)
+
+    # If index is past the end, finalize.
+    if plan["index"] >= len(plan["subtasks"]):
+        _finalize_plan(plan_id)
+        return _plan_response(plan_id, plan)
+
+    subtask = plan["subtasks"][plan["index"]]
+
+    # Route the subtask.
+    agent_name, router_fallback = coordinator.route_subtask(subtask)
+
+    # Run the loop.
+    loop_result = run_agent_loop(agent_name, subtask, max_attempts=MAX_ATTEMPTS)
+
+    if loop_result["status"] == "needs_confirmation":
+        # Park the plan: store the in-flight subtask, remember the nonce.
+        nonce = loop_result["nonce"]
+        PENDING[nonce]["plan_id"] = plan_id
+        PENDING[nonce]["plan_subtask"] = subtask
+        plan["status"] = "awaiting_confirmation"
+        plan["current"] = {
+            "agent": agent_name,
+            "router_fallback": router_fallback,
+            "subtask": subtask,
+            "nonce": nonce,
+            "attempts": loop_result.get("attempts", []),
+        }
+        return {
+            "type": "needs_confirmation",
+            "plan_id": plan_id,
+            "nonce": nonce,
+            "command": loop_result["command"],
+            "subtask": subtask,
+            "agent": agent_name,
+            "agent_label": _agent_label(agent_name),
+            "ttl_seconds": PENDING_TTL,
+            "attempt_num": len(loop_result.get("attempts", [])) + 1,
+            "attempts_so_far": loop_result.get("attempts", []),
+        }
+
+    # loop_result["status"] == "final"
+    attempts = loop_result.get("attempts", [])
+    last = attempts[-1] if attempts else None
+    command = last.get("command") if last else ""
+    output = last.get("output") if last else ""
+    interpretation = loop_result.get("interpretation") or ""
+
+    _record_finding(plan, agent_name, subtask, command, output, interpretation)
+    plan["index"] += 1
+    plan["current"] = None
+    plan["status"] = "running"
+
+    # Early-stop check.
+    remaining = plan["subtasks"][plan["index"]:]
+    if remaining:
+        done = coordinator.check_done(plan["query"], plan["findings"], remaining)
+        if done:
+            plan["index"] = len(plan["subtasks"])
+    _finalize_if_done(plan_id)
+
+    return _plan_response(plan_id, plan)
+
+
+def _finalize_if_done(plan_id):
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return
+    if plan["index"] >= len(plan["subtasks"]) and plan["status"] != "done":
+        _finalize_plan(plan_id)
+
+
+def _resume_plan_after_denial(plan_id):
+    """
+    Called from /plan/confirm when the user denied a command.
+    Records the subtask as denied, advances the index, and continues.
+    """
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return None
+
+    current = plan.get("current") or {}
+    subtask = current.get("subtask") or ""
+    agent_name = current.get("agent") or "system"
+
+    _record_finding(
+        plan, agent_name, subtask,
+        "(denied)", "", "[command denied by user — subtask skipped]",
+    )
+    plan.setdefault("denied_subtasks", []).append(subtask)
+    plan["index"] += 1
+    plan["current"] = None
+    plan["status"] = "running"
+
+    _finalize_if_done(plan_id)
+    return _run_next_subtask(plan_id)
+
+
+def _resume_plan_after_allow(plan_id, nonce, decision):
+    """
+    Called from /plan/confirm when the user allowed a command.
+    Executes it, records the attempt, advances the plan.
+    """
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return None
+
+    entry = PENDING.pop(nonce, None)
+    if entry is None:
+        return {"type": "error", "message": "confirmation expired or invalid"}
+
+    current = plan.get("current") or {}
+    subtask = current.get("subtask") or ""
+    agent_name = current.get("agent") or "system"
+    command_string = entry.get("command") or ""
+    attempts_so_far = entry.get("attempts_so_far", [])
+
+    if agent_name not in AGENTS:
+        return {"type": "error", "message": "unknown agent: " + agent_name}
+
+    agent = AGENTS[agent_name]
+    allowlist_name = agent["allowlist_name"]
+
+    result = execute_command(
+        {"cmd": command_string},
+        allowlist_name,
+        bypass_allowlist=True,
+    )
+
+    attempt_num = len(attempts_so_far) + 1
+    attempt = _make_attempt_dict(attempt_num, result)
+    attempts = attempts_so_far + [attempt]
+
+    # Failure assessment on the allow path (same logic as /confirm).
+    if (not attempt["ok"]) and (not attempt["rejected"]) and attempt_num < MAX_ATTEMPTS:
+        assessment = _assess_failure(_agent_label(agent_name), subtask, attempts)
+        if assessment == "retry":
+            # Re-run the loop from scratch for this subtask.
+            plan["current"] = None
+            plan["status"] = "running"
+            return _run_next_subtask(plan_id)
+
+    output = attempt.get("output") or ""
+    cap_hit = attempt["truncated"] and attempt_num >= MAX_ATTEMPTS
+    interpretation = _interpret(agent, subtask, attempts, cap_hit, attempt["rejected"])
+
+    _record_finding(plan, agent_name, subtask, command_string, output, interpretation)
+    plan["index"] += 1
+    plan["current"] = None
+    plan["status"] = "running"
+
+    _finalize_if_done(plan_id)
+    return _run_next_subtask(plan_id)
 
 
 def _interpret(agent, user_message, attempts, cap_hit, last_rejected):
@@ -378,27 +629,270 @@ def _assess_failure(agent_label, user_message, attempts):
 
 
 def _assess(agent_label, user_message, attempts):
-	"""
+    """
     Ask the model whether the current truncated attempt is sufficient.
     Returns "answer" or "retry". On any failure, defaults to "retry" (safe).
     """
-	prompt = _build_assessment_prompt(agent_label, user_message, attempts)
-	messages = [
+    prompt = _build_assessment_prompt(agent_label, user_message, attempts)
+    messages = [
         {"role": "system", "content": prompt},
         {"role": "user", "content": "Decide now. Output only the JSON."},
     ]
-	try:
-		raw = call_model(messages)
-	except Exception:
-		return "retry"
+    try:
+        raw = call_model(messages)
+    except Exception:
+        return "retry"
 
-	parsed, _ = parse_json_lenient(raw)
-	if not isinstance(parsed, dict):
-		return "retry"
-	action = parsed.get("action")
-	if action not in ("answer", "retry"):
-		return "retry"
-	return action
+    parsed, _ = parse_json_lenient(raw)
+    if not isinstance(parsed, dict):
+        return "retry"
+    action = parsed.get("action")
+    if action not in ("answer", "retry"):
+        return "retry"
+    return action
+
+
+def run_agent_loop(agent_name, user_message, max_attempts=None):
+    """
+    Run the full propose -> execute -> assess -> retry loop for ONE agent
+    on ONE message, server-side, synchronously.
+
+    This is the server-side equivalent of the client-driven /chat loop.
+    It is used by the plan executor (Batch 4). /chat keeps its existing
+    client-driven mechanism; that is intentional, not an oversight.
+
+    Returns a dict:
+        {
+            "status": "final" | "needs_confirmation",
+            "attempts": [...],
+            "interpretation": str,      # present only when status == "final"
+            "cap_hit": bool,            # present only when status == "final"
+            "stopped_by_assessment": bool,   # present only when status == "final"
+            "denied": bool,             # present only when status == "final"
+            "command": str,             # present only when status == "needs_confirmation"
+            "nonce": str,               # present only when status == "needs_confirmation"
+            "agent": str,
+            "agent_label": str,
+        }
+
+    Never raises. On any model or execution error, returns a final result
+    with an error interpretation so the caller can continue.
+    """
+    if max_attempts is None:
+        max_attempts = MAX_ATTEMPTS
+
+    if agent_name not in AGENTS:
+        return {
+            "status": "final",
+            "attempts": [],
+            "interpretation": "[unknown agent: " + str(agent_name) + "]",
+            "cap_hit": False,
+            "stopped_by_assessment": False,
+            "denied": False,
+            "agent": agent_name,
+            "agent_label": _agent_label(agent_name),
+        }
+
+    agent = AGENTS[agent_name]
+    label = _agent_label(agent_name)
+    allowlist_name = agent["allowlist_name"]
+
+    # ---- RAG retrieval (attempt 1 only) ----
+    reference_text = ""
+    try:
+        refs = retrieve_for_agent(agent_name, user_message, k=3)
+        reference_text = format_for_prompt(refs)
+        log_entry({
+            "time": datetime.now().isoformat(),
+            "agent": agent_name,
+            "user": user_message,
+            "rag_ids": [d.get("id") for d in refs],
+            "rag_empty": not bool(reference_text),
+            "type": "rag",
+        })
+    except Exception as e:
+        log_entry({
+            "time": datetime.now().isoformat(),
+            "agent": agent_name,
+            "user": user_message,
+            "rag_error": str(e),
+            "type": "rag",
+        })
+
+    attempts = []
+
+    while len(attempts) < max_attempts:
+        attempt_num = len(attempts) + 1
+
+        # ---- Determine retry mode from previous attempt ----
+        retry_mode = "truncation"
+        prev = attempts[-1] if attempts else None
+        if prev is not None and not prev.get("truncated") and not prev.get("ok"):
+            retry_mode = "failure"
+
+        # ---- Build command prompt ----
+        if attempt_num == 1:
+            messages_for_command = build_messages(agent["command_prompt"])
+            if reference_text:
+                messages_for_command.insert(1, {
+                    "role": "system",
+                    "content": (
+                        reference_text
+                        + "\n\nIf the reference material above contains a command "
+                        + "that fits the user's request, use it verbatim (same "
+                        + "command string). If no reference matches, choose from "
+                        + "the allowlist and examples."
+                    ),
+                })
+            messages_for_command.append({"role": "user", "content": user_message})
+        else:
+            retry_prompt = _build_retry_prompt(
+                label, user_message, attempts,
+                mode=retry_mode, reference_text=reference_text,
+            )
+            messages_for_command = [
+                {"role": "system", "content": retry_prompt},
+                {"role": "user", "content": "Propose the next command now."},
+            ]
+
+        try:
+            command_raw = call_model(messages_for_command)
+        except Exception as e:
+            interpretation = "[command model call failed: " + str(e) + "]"
+            return {
+                "status": "final",
+                "attempts": attempts,
+                "interpretation": interpretation,
+                "cap_hit": False,
+                "stopped_by_assessment": False,
+                "denied": False,
+                "agent": agent_name,
+                "agent_label": label,
+            }
+
+        parsed, method = parse_json_lenient(command_raw)
+        if parsed is None:
+            interpretation = "[command parse error: " + method + "]"
+            return {
+                "status": "final",
+                "attempts": attempts,
+                "interpretation": interpretation,
+                "cap_hit": False,
+                "stopped_by_assessment": False,
+                "denied": False,
+                "agent": agent_name,
+                "agent_label": label,
+            }
+
+        cmd_string = parsed.get("cmd") if isinstance(parsed, dict) else None
+        if not isinstance(cmd_string, str):
+            interpretation = "[invalid command shape: no cmd string]"
+            return {
+                "status": "final",
+                "attempts": attempts,
+                "interpretation": interpretation,
+                "cap_hit": False,
+                "stopped_by_assessment": False,
+                "denied": False,
+                "agent": agent_name,
+                "agent_label": label,
+            }
+
+        result = execute_command(parsed, allowlist_name)
+
+        # ---- Confirmation needed -> return to caller to park and prompt ----
+        if result.get("needs_confirmation"):
+            _cleanup_pending()
+            nonce = uuid.uuid4().hex
+            PENDING[nonce] = {
+                "command": result["command"],
+                "agent": agent_name,
+                "allowlist_name": allowlist_name,
+                "user_message": user_message,
+                "attempts_so_far": attempts,
+                "expires_at": time.time() + PENDING_TTL,
+            }
+            return {
+                "status": "needs_confirmation",
+                "attempts": attempts,
+                "command": result["command"],
+                "nonce": nonce,
+                "agent": agent_name,
+                "agent_label": label,
+            }
+
+        attempt = _make_attempt_dict(attempt_num, result)
+        attempts = attempts + [attempt]
+
+        # ---- Failure + budget left? -> failure assessor decides retry/give_up ----
+        if (not attempt["ok"]) and (not attempt["rejected"]) and attempt_num < max_attempts:
+            assessment = _assess_failure(label, user_message, attempts)
+            log_entry({
+                "time": datetime.now().isoformat(),
+                "agent": agent_name,
+                "user": user_message,
+                "attempt_num": attempt_num,
+                "assessment": assessment,
+                "type": "failure_assessment",
+            })
+            if assessment == "retry":
+                continue
+            # give_up falls through to final interpretation
+
+        # ---- Truncated + budget left? -> assess whether to retry ----
+        if attempt["truncated"] and attempt_num < max_attempts:
+            assessment = _assess(label, user_message, attempts)
+            log_entry({
+                "time": datetime.now().isoformat(),
+                "agent": agent_name,
+                "user": user_message,
+                "attempt_num": attempt_num,
+                "assessment": assessment,
+                "type": "assessment",
+            })
+            if assessment == "answer":
+                cap_hit = False
+                interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
+                return {
+                    "status": "final",
+                    "attempts": attempts,
+                    "interpretation": interpretation,
+                    "cap_hit": False,
+                    "stopped_by_assessment": True,
+                    "denied": False,
+                    "agent": agent_name,
+                    "agent_label": label,
+                }
+            # else continue to next attempt
+            continue
+
+        # ---- Final ----
+        cap_hit = attempt["truncated"] and attempt_num >= max_attempts
+        interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
+        return {
+            "status": "final",
+            "attempts": attempts,
+            "interpretation": interpretation,
+            "cap_hit": cap_hit,
+            "stopped_by_assessment": False,
+            "denied": False,
+            "agent": agent_name,
+            "agent_label": label,
+        }
+
+    # ---- Budget exhausted without a final return (defensive) ----
+    cap_hit = True
+    interpretation = _interpret(agent, user_message, attempts, cap_hit, False)
+    return {
+        "status": "final",
+        "attempts": attempts,
+        "interpretation": interpretation,
+        "cap_hit": True,
+        "stopped_by_assessment": False,
+        "denied": False,
+        "agent": agent_name,
+        "agent_label": label,
+    }
 
 
 @app.route("/chat", methods=["POST"])
@@ -655,6 +1149,126 @@ def chat():
         "routing_mode": routing_mode,
         "router_fallback": router_fallback,
     })
+
+
+@app.route("/plan", methods=["POST"])
+def plan_start():
+    """
+    Start a sequential multi-subtask plan for a user query.
+
+    Body: {"message": "<query>"}
+    Response: a plan step (see _plan_response) or a needs_confirmation.
+    """
+    _cleanup_plans()
+
+    data = request.get_json(silent=True) or {}
+    user_message = (data.get("message") or "").strip()
+
+    if not user_message:
+        return jsonify({"type": "error", "message": "Empty message"}), 400
+
+    plan_result = coordinator.plan(user_message)
+    subtasks = plan_result.get("subtasks") or [user_message]
+
+    plan_id = uuid.uuid4().hex
+    PLANS[plan_id] = {
+        "query": user_message,
+        "subtasks": subtasks,
+        "findings": [],
+        "index": 0,
+        "status": "running",
+        "current": None,
+        "created_at": time.time(),
+    }
+
+    log_entry({
+        "time": datetime.now().isoformat(),
+        "type": "plan_start",
+        "plan_id": plan_id,
+        "query": user_message,
+        "subtasks": subtasks,
+        "planner_fallback": plan_result.get("fallback", False),
+    })
+
+    step = _run_next_subtask(plan_id)
+    if step.get("type") == "error":
+        return jsonify(step), 500
+    return jsonify(step)
+
+
+@app.route("/plan/continue", methods=["POST"])
+def plan_continue():
+    """
+    Advance a parked plan. Used after a confirmation resolves, or to
+    resume a plan that stopped mid-step (e.g. after a network glitch).
+
+    Body: {"plan_id": "<id>"}
+    """
+    _cleanup_plans()
+
+    data = request.get_json(silent=True) or {}
+    plan_id = (data.get("plan_id") or "").strip()
+
+    if not plan_id:
+        return jsonify({"type": "error", "message": "missing plan_id"}), 400
+
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return jsonify({"type": "error", "message": "plan not found or expired"}), 404
+
+    if plan["status"] == "awaiting_confirmation":
+        return jsonify({
+            "type": "error",
+            "message": "plan is awaiting confirmation; use /plan/confirm",
+        }), 400
+
+    if plan["status"] == "done":
+        return jsonify(_plan_response(plan_id, plan))
+
+    step = _run_next_subtask(plan_id)
+    if step.get("type") == "error":
+        return jsonify(step), 500
+    return jsonify(step)
+
+
+@app.route("/plan/confirm", methods=["POST"])
+def plan_confirm():
+    """
+    Resolve a confirmation for a plan-scoped command.
+
+    Body: {"plan_id": "<id>", "nonce": "<hex>", "decision": "allow"|"deny"}
+    """
+    _cleanup_plans()
+
+    data = request.get_json(silent=True) or {}
+    plan_id = (data.get("plan_id") or "").strip()
+    nonce = (data.get("nonce") or "").strip()
+    decision = (data.get("decision") or "").strip().lower()
+
+    if not plan_id or not nonce or decision not in ("allow", "deny"):
+        return jsonify({"type": "error", "message": "invalid plan_id, nonce, or decision"}), 400
+
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return jsonify({"type": "error", "message": "plan not found or expired"}), 404
+
+    if plan["status"] != "awaiting_confirmation":
+        return jsonify({"type": "error", "message": "plan is not awaiting confirmation"}), 400
+
+    current = plan.get("current") or {}
+    if current.get("nonce") != nonce:
+        return jsonify({"type": "error", "message": "nonce does not match the parked plan"}), 400
+
+    if decision == "deny":
+        step = _resume_plan_after_denial(plan_id)
+    else:
+        step = _resume_plan_after_allow(plan_id, nonce, decision)
+
+    if step is None:
+        return jsonify({"type": "error", "message": "plan resume failed"}), 500
+    if step.get("type") == "error":
+        return jsonify(step), 500
+    return jsonify(step)
 
 
 @app.route("/confirm", methods=["POST"])

@@ -1,0 +1,2 @@
+{"time": "2026-11-26T19:55:20.188824", "query": "what is my ip address", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T19:57:41.140470", "query": "create a folder called demo on my desktop", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
