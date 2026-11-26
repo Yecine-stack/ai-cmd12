@@ -1,0 +1,2 @@
+{"time": "2026-11-26T20:23:36.570381", "query": "show active network connections with their process ids", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T20:24:30.891963", "query": "list running processes with their process ids and names", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}

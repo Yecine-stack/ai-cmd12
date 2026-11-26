@@ -1318,6 +1318,197 @@ def plan_continue():
     return jsonify(step)
 
 
+def _plan_event(name, data):
+    """Format one SSE event for the plan stream."""
+    return "event: " + name + "\ndata: " + json.dumps(data, ensure_ascii=False) + "\n\n"
+
+
+def _stream_plan(plan_id):
+    """
+    Generator that runs a plan one subtask at a time and yields SSE events.
+
+    Events:
+    event: plan_start   data: {plan_id, query, subtasks}
+    event: step         data: {index, subtask, agent, command, finding}
+    event: needs_confirmation  data: {plan_id, nonce, command, subtask, agent, agent_label, ttl_seconds}
+    event: final        data: {plan_id, query, subtasks, findings, final_answer, status, denied_subtasks?}
+    event: error        data: {message}
+    """
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        yield _plan_event("error", {"message": "plan not found or expired"})
+        return
+
+    yield _plan_event("plan_start", {
+        "plan_id": plan_id,
+        "query": plan["query"],
+        "subtasks": plan["subtasks"],
+    })
+
+    # Emit steps until we park or finish.
+    while True:
+        plan = PLANS.get(plan_id)
+        if plan is None:
+            yield _plan_event("error", {"message": "plan lost"})
+            return
+
+        if plan["status"] == "done":
+            payload = {
+                "plan_id": plan_id,
+                "query": plan["query"],
+                "subtasks": plan["subtasks"],
+                "findings": plan["findings"],
+                "final_answer": plan.get("final_answer") or "",
+                "status": "done",
+            }
+            if plan.get("denied_subtasks"):
+                payload["denied_subtasks"] = plan["denied_subtasks"]
+            yield _plan_event("final", payload)
+            return
+
+        if plan["status"] == "awaiting_confirmation":
+            cur = plan.get("current") or {}
+            nonce = cur.get("nonce")
+            if not nonce:
+                yield _plan_event("error", {"message": "plan awaiting confirmation but no nonce"})
+                return
+            yield _plan_event("needs_confirmation", {
+                "plan_id": plan_id,
+                "nonce": nonce,
+                "command": cur.get("command") or "",
+                "subtask": cur.get("subtask") or "",
+                "agent": cur.get("agent") or "system",
+                "agent_label": _agent_label(cur.get("agent") or "system"),
+                "ttl_seconds": PENDING_TTL,
+            })
+            return
+
+        # Run one subtask.
+        before_index = plan["index"]
+        before_findings = len(plan["findings"])
+        step = _run_next_subtask(plan_id)
+
+        if step.get("type") == "error":
+            yield _plan_event("error", {"message": step.get("message", "unknown")})
+            return
+
+        if step.get("type") == "needs_confirmation":
+            # _run_next_subtask parked the plan. Emit confirmation event.
+            yield _plan_event("needs_confirmation", {
+                "plan_id": plan_id,
+                "nonce": step["nonce"],
+                "command": step["command"],
+                "subtask": step.get("subtask", ""),
+                "agent": step.get("agent", "system"),
+                "agent_label": step.get("agent_label", ""),
+                "ttl_seconds": step.get("ttl_seconds", PENDING_TTL),
+            })
+            return
+
+        # step["type"] == "plan": a subtask completed (or was skipped).
+        plan = PLANS.get(plan_id)
+        if plan is None:
+            yield _plan_event("error", {"message": "plan lost after step"})
+            return
+
+        # Emit a step event for each NEW finding recorded during this call.
+        for f in plan["findings"][before_findings:]:
+            yield _plan_event("step", {
+                "index": plan["index"] - 1,
+                "subtask": f.get("subtask") or "",
+                "agent": f.get("agent") or "system",
+                "command": f.get("command") or "",
+                "finding": f.get("finding") or "",
+            })
+
+        # If the plan advanced but no finding was recorded (shouldn't happen),
+        # emit a generic step so the UI doesn't freeze.
+        if len(plan["findings"]) == before_findings and plan["index"] > before_index:
+            yield _plan_event("step", {
+                "index": plan["index"] - 1,
+                "subtask": plan["subtasks"][plan["index"] - 1] if plan["index"] - 1 < len(plan["subtasks"]) else "",
+                "agent": "system",
+                "command": "",
+                "finding": "(no finding recorded)",
+            })
+
+        # Loop continues: next iteration either runs another subtask,
+        # parks, or finalizes.
+
+
+@app.route("/plan/stream", methods=["POST"])
+def plan_stream():
+    """
+    Streaming version of /plan. Same body, but responds with SSE events.
+    """
+    _cleanup_plans()
+
+    data = request.get_json(silent=True) or {}
+    user_message = (data.get("message") or "").strip()
+
+    if not user_message:
+        return jsonify({"type": "error", "message": "Empty message"}), 400
+
+    plan_result = coordinator.plan(user_message)
+    subtasks = plan_result.get("subtasks") or [user_message]
+
+    plan_id = uuid.uuid4().hex
+    PLANS[plan_id] = {
+        "query": user_message,
+        "subtasks": subtasks,
+        "findings": [],
+        "index": 0,
+        "status": "running",
+        "current": None,
+        "created_at": time.time(),
+    }
+
+    log_entry({
+        "time": datetime.now().isoformat(),
+        "type": "plan_start",
+        "plan_id": plan_id,
+        "query": user_message,
+        "subtasks": subtasks,
+        "planner_fallback": plan_result.get("fallback", False),
+    })
+
+    return Response(
+        stream_with_context(_stream_plan(plan_id)),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.route("/plan/continue/stream", methods=["POST"])
+def plan_continue_stream():
+    """
+    Streaming version of /plan/continue.
+    """
+    _cleanup_plans()
+
+    data = request.get_json(silent=True) or {}
+    plan_id = (data.get("plan_id") or "").strip()
+
+    if not plan_id:
+        return jsonify({"type": "error", "message": "missing plan_id"}), 400
+
+    plan = PLANS.get(plan_id)
+    if plan is None:
+        return jsonify({"type": "error", "message": "plan not found or expired"}), 404
+
+    if plan["status"] == "awaiting_confirmation":
+        return jsonify({
+            "type": "error",
+            "message": "plan is awaiting confirmation; use /plan/confirm",
+        }), 400
+
+    return Response(
+        stream_with_context(_stream_plan(plan_id)),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @app.route("/plan/confirm", methods=["POST"])
 def plan_confirm():
     """

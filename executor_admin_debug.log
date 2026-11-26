@@ -37,3 +37,5 @@ IsUserAnAdmin=True  cmd=netstat -ano
 IsUserAnAdmin=True  cmd=netstat -ano | findstr /R /C:"LISTENING" /C:"ESTABLISHED"
 IsUserAnAdmin=True  cmd=netstat -ano
 IsUserAnAdmin=True  cmd=netstat -ano | findstr /i "LISTENING"
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=tasklist
