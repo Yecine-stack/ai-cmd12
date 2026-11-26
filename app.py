@@ -1323,9 +1323,14 @@ def _plan_event(name, data):
     return "event: " + name + "\ndata: " + json.dumps(data, ensure_ascii=False) + "\n\n"
 
 
-def _stream_plan(plan_id):
+def _stream_plan(plan_id, emit_plan_only=False):
     """
     Generator that runs a plan one subtask at a time and yields SSE events.
+
+    When emit_plan_only=True, it yields ONLY the plan_start event and
+    returns immediately, without running any subtask. The frontend uses
+    this to render the full plan first, then kicks execution via
+    /plan/continue/stream.
 
     Events:
     event: plan_start   data: {plan_id, query, subtasks}
@@ -1339,11 +1344,24 @@ def _stream_plan(plan_id):
         yield _plan_event("error", {"message": "plan not found or expired"})
         return
 
+    # Small leading newline-free comment line so the SSE stream is open
+    # before any model call begins. This lets the browser paint the plan
+    # (which is yielded next) before the first step arrives.
+    yield ": connected\n\n"
+
     yield _plan_event("plan_start", {
         "plan_id": plan_id,
         "query": plan["query"],
         "subtasks": plan["subtasks"],
     })
+
+    if emit_plan_only:
+        return
+
+    # Give the browser a moment to paint the plan before the first step.
+    # time.sleep(0.15) on the server holds the stream open long enough for
+    # the client to receive and render plan_start on its own frame.
+    time.sleep(0.15)
 
     # Emit steps until we park or finish.
     while True:
@@ -1473,7 +1491,7 @@ def plan_stream():
     })
 
     return Response(
-        stream_with_context(_stream_plan(plan_id)),
+        stream_with_context(_stream_plan(plan_id, emit_plan_only=True)),
         mimetype="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

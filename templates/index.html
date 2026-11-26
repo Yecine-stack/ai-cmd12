@@ -516,7 +516,11 @@
 				currentDenied = [];
 				currentAwaitingSubtask = null;
 				renderPlan();
-				setStatus("Plan ready — running subtask 1...");
+				setStatus("Plan ready — starting subtask 1...");
+				// Yield to the browser so the full plan paints before execution.
+				setTimeout(() => {
+					continueStream(data.plan_id);
+				}, 250);
 			} else if (event === "step") {
 				currentIndex = (data.index != null) ? data.index + 1 : currentIndex;
 				currentFindings.push(data);

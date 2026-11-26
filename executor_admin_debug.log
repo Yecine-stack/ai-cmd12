@@ -39,3 +39,9 @@ IsUserAnAdmin=True  cmd=netstat -ano
 IsUserAnAdmin=True  cmd=netstat -ano | findstr /i "LISTENING"
 IsUserAnAdmin=True  cmd=netstat -ano
 IsUserAnAdmin=True  cmd=tasklist
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano
