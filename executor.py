@@ -94,7 +94,7 @@ ALLOWLISTS = {
 }
 
 TIMEOUT_SECONDS = 15
-MAX_OUTPUT_CHARS = 4000
+MAX_OUTPUT_CHARS = 12000
 
 # Allowlist-path commands (i.e. commands the model proposed that matched an
 # allowlist entry) must contain only this character set. This is defense in

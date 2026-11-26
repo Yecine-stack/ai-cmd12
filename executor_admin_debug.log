@@ -45,3 +45,12 @@ IsUserAnAdmin=True  cmd=netstat -ano
 IsUserAnAdmin=True  cmd=netstat -ano
 IsUserAnAdmin=True  cmd=netstat -ano
 IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=tasklist /fo csv

@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<title>OS Diagnostic Agent</title>
+	<style>
+		* { box-sizing: border-box; }
+		html, body { height: 100%; margin: 0; }
+		body {
+			font-family: system-ui, -apple-system, sans-serif;
+			background: #f5f5f5;
+			color: #222;
+			display: flex;
+			flex-direction: column;
+		}
+		header {
+			padding: 16px 24px;
+			background: white;
+			border-bottom: 1px solid #ddd;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 16px;
+		}
+		h1 { font-size: 1.2rem; margin: 0; }
+		.subtitle { color: #666; font-size: 0.82rem; }
+		.header-controls { display: flex; align-items: center; gap: 10px; }
+		#clear-btn {
+			padding: 8px 16px;
+			border: 1px solid #dc2626;
+			background: white;
+			color: #dc2626;
+			border-radius: 6px;
+			cursor: pointer;
+			font-size: 0.9rem;
+		}
+		#clear-btn:hover { background: #fef2f2; }
+		#clear-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+		main {
+			flex: 1;
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			gap: 16px;
+			padding: 16px 24px;
+			overflow: hidden;
+			min-height: 0;
+		}
+		.panel {
+			display: flex;
+			flex-direction: column;
+			min-height: 0;
+			background: white;
+			border: 1px solid #ddd;
+			border-radius: 8px;
+			overflow: hidden;
+		}
+		.panel-header {
+			padding: 10px 14px;
+			font-size: 0.85rem;
+			font-weight: 600;
+			color: #444;
+			border-bottom: 1px solid #eee;
+			background: #fafafa;
+		}
+		.panel-body {
+			flex: 1;
+			overflow-y: auto;
+			padding: 14px;
+			white-space: pre-wrap;
+			word-wrap: break-word;
+			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+			font-size: 0.86rem;
+			line-height: 1.45;
+		}
+
+		#plan-list { padding: 8px 14px; }
+		.subtask {
+			display: flex;
+			gap: 10px;
+			padding: 8px 0;
+			border-bottom: 1px solid #f0f0f0;
+			font-size: 0.86rem;
+			align-items: flex-start;
+		}
+		.subtask:last-child { border-bottom: none; }
+		.subtask .num {
+			flex: 0 0 22px;
+			color: #6b7280;
+			font-family: ui-monospace, monospace;
+			font-size: 0.78rem;
+			padding-top: 1px;
+		}
+		.subtask .text { flex: 1; color: #1f2937; }
+		.subtask .badge {
+			flex: 0 0 auto;
+			font-size: 0.72rem;
+			padding: 2px 7px;
+			border-radius: 6px;
+			font-family: system-ui, sans-serif;
+			text-transform: uppercase;
+			letter-spacing: 0.03em;
+			font-weight: 600;
+		}
+		.badge-pending { background: #f3f4f6; color: #6b7280; }
+		.badge-running { background: #dbeafe; color: #1d4ed8; }
+		.badge-awaiting { background: #fef3c7; color: #92400e; }
+		.badge-done    { background: #dcfce7; color: #166534; }
+		.badge-denied  { background: #fee2e2; color: #991b1b; }
+
+		#interpreter-body {
+			font-family: system-ui, sans-serif;
+			font-size: 0.95rem;
+			line-height: 1.55;
+			color: #1f2937;
+		}
+
+		footer {
+			padding: 12px 24px 20px;
+			background: white;
+			border-top: 1px solid #ddd;
+		}
+		.input-row { display: flex; gap: 10px; align-items: stretch; }
+		textarea {
+			flex: 1;
+			min-height: 60px;
+			padding: 12px;
+			font-size: 1rem;
+			font-family: inherit;
+			border: 1px solid #ccc;
+			border-radius: 6px;
+			resize: vertical;
+		}
+		button#send {
+			padding: 0 28px;
+			font-size: 1rem;
+			border: none;
+			border-radius: 6px;
+			background: #2563eb;
+			color: white;
+			cursor: pointer;
+		}
+		button#send:disabled { background: #93c5fd; cursor: not-allowed; }
+		#status { color: #666; font-size: 0.85rem; margin-top: 8px; min-height: 1.1em; }
+
+		.marker-rejected { color: #b91c1c; font-weight: 600; }
+		.marker-none     { color: #6b7280; }
+		.marker-error    { color: #b91c1c; }
+		.meta { color: #555; font-size: 0.78rem; margin-bottom: 8px; }
+
+		.confirm-box {
+			border: 1px solid #fbbf24;
+			background: #fffbeb;
+			border-radius: 8px;
+			padding: 12px 14px;
+			margin-bottom: 10px;
+		}
+		.confirm-box .title { font-weight: 600; font-size: 0.9rem; color: #92400e; margin-bottom: 6px; }
+		.confirm-box .cmd {
+			background: white;
+			border: 1px solid #fde68a;
+			border-radius: 4px;
+			padding: 8px 10px;
+			font-family: ui-monospace, monospace;
+			font-size: 0.82rem;
+			white-space: pre-wrap;
+			word-break: break-all;
+			margin-bottom: 8px;
+		}
+		.confirm-box .subtask-label { font-size: 0.78rem; color: #78350f; margin-bottom: 6px; }
+		.confirm-box .btns { display: flex; gap: 8px; }
+		.confirm-box button {
+			padding: 6px 14px;
+			font-size: 0.85rem;
+			border: none;
+			border-radius: 5px;
+			cursor: pointer;
+			color: white;
+		}
+		.confirm-box .allow { background: #dc2626; }
+		.confirm-box .deny  { background: #374151; }
+		.confirm-box .countdown { font-size: 0.75rem; color: #92400e; margin-top: 6px; }
+	</style>
+</head>
+<body>
+	<header>
+		<div>
+			<h1>OS Diagnostic Agent</h1>
+			<div class="subtitle">Ask a question; the coordinator splits it into subtasks and dispatches specialist agents.</div>
+		</div>
+		<div class="header-controls">
+			<button id="clear-btn">Clear</button>
+		</div>
+	</header>
+
+	<main>
+		<section class="panel">
+			<div class="panel-header">Plan</div>
+			<div class="panel-body" id="plan-list">
+				<span class="meta">No plan yet. Ask a question below.</span>
+			</div>
+			<div class="panel-header">Executor output</div>
+			<div class="panel-body" id="executor-body"></div>
+		</section>
+		<section class="panel">
+			<div class="panel-header">Final answer</div>
+			<div class="panel-body" id="interpreter-body"></div>
+		</section>
+	</main>
+
+	<footer>
+		<div class="input-row">
+			<textarea id="input" placeholder="Ask something (e.g. 'which process is using my network connection')..."></textarea>
+			<button id="send">Send</button>
+		</div>
+		<div id="status"></div>
+	</footer>
+
+	<script>
+		const inputEl = document.getElementById("input");
+		const sendBtn = document.getElementById("send");
+		const clearBtn = document.getElementById("clear-btn");
+		const planListEl = document.getElementById("plan-list");
+		const executorBody = document.getElementById("executor-body");
+		const interpreterBody = document.getElementById("interpreter-body");
+		const statusEl = document.getElementById("status");
+
+		let currentPlanId = null;
+		let currentSubtasks = [];
+		let currentIndex = 0;
+		let currentFindings = [];
+		let currentDenied = [];
+		let currentAwaitingSubtask = null;
+		let activeStream = null;
+		let pendingConfirm = null;
+		let executionStarted = false;
+
+		function setStatus(text) { statusEl.textContent = text || ""; }
+		function setBusy(busy) { sendBtn.disabled = busy; clearBtn.disabled = busy; }
+
+		function closeStream() {
+			if (activeStream) {
+				try { activeStream.close(); } catch (e) {}
+				activeStream = null;
+			}
+		}
+
+		function clearAll() {
+			closeStream();
+			currentPlanId = null;
+			currentSubtasks = [];
+			currentIndex = 0;
+			currentFindings = [];
+			currentDenied = [];
+			currentAwaitingSubtask = null;
+			pendingConfirm = null;
+			executionStarted = false;
+			planListEl.innerHTML = "<span class='meta'>No plan yet. Ask a question below.</span>";
+			executorBody.textContent = "";
+			executorBody.className = "panel-body";
+			interpreterBody.textContent = "";
+			setStatus("");
+		}
+
+		function renderPlan() {
+			planListEl.innerHTML = "";
+			if (!currentSubtasks.length) {
+				planListEl.innerHTML = "<span class='meta'>No plan yet. Ask a question below.</span>";
+				return;
+			}
+			currentSubtasks.forEach((s, i) => {
+				const row = document.createElement("div");
+				row.className = "subtask";
+
+				const num = document.createElement("span");
+				num.className = "num";
+				num.textContent = "#" + (i + 1);
+
+				const txt = document.createElement("span");
+				txt.className = "text";
+				txt.textContent = s;
+
+				const badge = document.createElement("span");
+				badge.className = "badge";
+
+				if (currentDenied.indexOf(s) !== -1) {
+					badge.classList.add("badge-denied");
+					badge.textContent = "denied";
+				} else if (s === currentAwaitingSubtask) {
+					badge.classList.add("badge-awaiting");
+					badge.textContent = "awaiting";
+				} else if (i < currentIndex) {
+					badge.classList.add("badge-done");
+					badge.textContent = "done";
+				} else if (i === currentIndex) {
+					badge.classList.add("badge-running");
+					badge.textContent = "running";
+				} else {
+					badge.classList.add("badge-pending");
+					badge.textContent = "pending";
+				}
+
+				row.appendChild(num);
+				row.appendChild(txt);
+				row.appendChild(badge);
+				planListEl.appendChild(row);
+			});
+		}
+
+		function renderExecutor(f) {
+			executorBody.innerHTML = "";
+			executorBody.className = "panel-body";
+
+			if (!f) {
+				executorBody.textContent = "(no result)";
+				return;
+			}
+
+			const meta = document.createElement("div");
+			meta.className = "meta";
+			meta.textContent = "command: " + (f.command || "(none)") + "  |  agent: " + (f.agent || "?");
+			executorBody.appendChild(meta);
+
+			const body = document.createElement("div");
+			body.textContent = f.output || f.finding || "(no output)";
+			executorBody.appendChild(body);
+		}
+
+		function renderConfirmation(data) {
+			executorBody.innerHTML = "";
+			executorBody.className = "panel-body";
+
+			const box = document.createElement("div");
+			box.className = "confirm-box";
+
+			const title = document.createElement("div");
+			title.className = "title";
+			title.textContent = "Allow this command to run?";
+			box.appendChild(title);
+
+			if (data.subtask) {
+				const st = document.createElement("div");
+				st.className = "subtask-label";
+				st.textContent = "Subtask: " + data.subtask;
+				box.appendChild(st);
+			}
+
+			const cmd = document.createElement("div");
+			cmd.className = "cmd";
+			cmd.textContent = data.command;
+			box.appendChild(cmd);
+
+			const info = document.createElement("div");
+			info.className = "meta";
+			info.textContent = "Agent: " + (data.agent_label || data.agent || "?") +
+				" — not in the allowlist. It will run once if you allow it.";
+			box.appendChild(info);
+
+			const countdown = document.createElement("div");
+			countdown.className = "countdown";
+			countdown.textContent = "Auto-deny in " + data.ttl_seconds + "s.";
+			box.appendChild(countdown);
+
+			const btns = document.createElement("div");
+			btns.className = "btns";
+
+			const allowBtn = document.createElement("button");
+			allowBtn.className = "allow";
+			allowBtn.textContent = "Allow once";
+
+			const denyBtn = document.createElement("button");
+			denyBtn.className = "deny";
+			denyBtn.textContent = "Deny";
+
+			btns.appendChild(allowBtn);
+			btns.appendChild(denyBtn);
+			box.appendChild(btns);
+			executorBody.appendChild(box);
+
+			let remaining = data.ttl_seconds;
+			const timer = setInterval(() => {
+				remaining -= 1;
+				if (remaining <= 0) {
+					clearInterval(timer);
+				} else {
+					countdown.textContent = "Auto-deny in " + remaining + "s.";
+				}
+			}, 1000);
+
+			const finish = (decision) => {
+				clearInterval(timer);
+				clearTimeout(timeoutHandle);
+				allowBtn.disabled = true;
+				denyBtn.disabled = true;
+				pendingConfirm = null;
+				submitPlanConfirm(data.plan_id, data.nonce, decision);
+			};
+
+			const timeoutHandle = setTimeout(() => finish("deny"), data.ttl_seconds * 1000);
+
+			allowBtn.addEventListener("click", () => finish("allow"));
+			denyBtn.addEventListener("click", () => finish("deny"));
+
+			pendingConfirm = { plan_id: data.plan_id, nonce: data.nonce };
+		}
+
+		function renderFinalAnswer(text) {
+			interpreterBody.textContent = text || "(no answer)";
+		}
+
+		async function startPlan(message) {
+			setBusy(true);
+			setStatus("Planning...");
+			clearAll();
+
+			try {
+				const res = await fetch("/plan/stream", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ message }),
+				});
+				await consumeStream(res);
+			} catch (err) {
+				executorBody.textContent = "[network error] " + err.message;
+				executorBody.className = "panel-body marker-error";
+				setBusy(false);
+				setStatus("");
+			}
+		}
+
+		async function submitPlanConfirm(planId, nonce, decision) {
+			setStatus(decision === "allow" ? "Running approved command..." : "Recording denial...");
+			try {
+				const res = await fetch("/plan/confirm", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ plan_id: planId, nonce, decision }),
+				});
+				const data = await res.json();
+				if (data.type === "error") {
+					executorBody.textContent = "[error] " + (data.message || "unknown");
+					executorBody.className = "panel-body marker-error";
+					setBusy(false);
+					setStatus("");
+					return;
+				}
+				// After the confirm POST, resume via the streaming endpoint.
+				// executionStarted is already true for this plan; we only
+				// resume, we do not re-start.
+				await continueStream(data.plan_id || planId);
+			} catch (err) {
+				executorBody.textContent = "[network error] " + err.message;
+				executorBody.className = "panel-body marker-error";
+				setBusy(false);
+				setStatus("");
+			}
+		}
+
+		async function continueStream(planId) {
+			try {
+				const res = await fetch("/plan/continue/stream", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ plan_id: planId }),
+				});
+				await consumeStream(res);
+			} catch (err) {
+				executorBody.textContent = "[network error] " + err.message;
+				executorBody.className = "panel-body marker-error";
+				setBusy(false);
+				setStatus("");
+			}
+		}
+
+		async function consumeStream(res) {
+			if (!res.ok) {
+				let msg = "HTTP " + res.status;
+				try { const j = await res.json(); msg = j.message || msg; } catch (e) {}
+				executorBody.textContent = "[error] " + msg;
+				executorBody.className = "panel-body marker-error";
+				setBusy(false);
+				setStatus("");
+				return;
+			}
+
+			const reader = res.body.getReader();
+			const decoder = new TextDecoder();
+			let buffer = "";
+
+			while (true) {
+				const { value, done } = await reader.read();
+				if (done) break;
+				buffer += decoder.decode(value, { stream: true });
+
+				// SSE events are separated by \n\n
+				let idx;
+				while ((idx = buffer.indexOf("\n\n")) !== -1) {
+					const raw = buffer.slice(0, idx);
+					buffer = buffer.slice(idx + 2);
+					handleSSEBlock(raw);
+				}
+			}
+		}
+
+		function handleSSEBlock(raw) {
+			let event = "message";
+			let dataText = "";
+			for (const line of raw.split("\n")) {
+				if (line.startsWith("event: ")) event = line.substring(7).trim();
+				else if (line.startsWith("data: ")) dataText += line.substring(6);
+			}
+			let data = {};
+			try { data = JSON.parse(dataText); } catch (e) { return; }
+
+			if (event === "plan_start") {
+				currentPlanId = data.plan_id;
+				currentSubtasks = data.subtasks || [];
+				currentIndex = 0;
+				currentFindings = [];
+				currentDenied = [];
+				currentAwaitingSubtask = null;
+				renderPlan();
+				setStatus("Plan ready — starting subtask 1...");
+				// Yield to the browser so the full plan paints before execution.
+				// Double rAF guarantees at least one frame has rendered the
+				// pending plan before the execution stream opens. Guard with
+				// executionStarted so we never fire two streams for one plan.
+				requestAnimationFrame(() => {
+					requestAnimationFrame(() => {
+						if (!executionStarted) {
+							executionStarted = true;
+							continueStream(data.plan_id);
+						}
+					});
+				});
+			} else if (event === "step") {
+				currentIndex = (data.index != null) ? data.index + 1 : currentIndex;
+				currentFindings.push(data);
+				currentAwaitingSubtask = null;
+				renderPlan();
+				renderExecutor(data);
+				setStatus("Running subtask " + (currentIndex + 1) + "...");
+			} else if (event === "needs_confirmation") {
+				currentAwaitingSubtask = data.subtask || null;
+				renderPlan();
+				renderConfirmation(data);
+				setStatus("Awaiting your confirmation...");
+				setBusy(false);
+			} else if (event === "final") {
+				currentIndex = (data.subtasks || []).length;
+				currentDenied = data.denied_subtasks || [];
+				currentAwaitingSubtask = null;
+				renderPlan();
+				renderFinalAnswer(data.final_answer);
+				setStatus("");
+				setBusy(false);
+			} else if (event === "error") {
+				executorBody.textContent = "[error] " + (data.message || "unknown");
+				executorBody.className = "panel-body marker-error";
+				setStatus("");
+				setBusy(false);
+			}
+		}
+
+		function clearHistory() {
+			clearAll();
+			inputEl.value = "";
+			inputEl.focus();
+		}
+
+		sendBtn.addEventListener("click", () => {
+			const message = inputEl.value.trim();
+			if (!message) return;
+			inputEl.value = "";
+			startPlan(message);
+		});
+
+		clearBtn.addEventListener("click", clearHistory);
+
+		inputEl.addEventListener("keydown", (e) => {
+			if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+				sendBtn.click();
+			}
+		});
+	</script>
+</body>
+</html>

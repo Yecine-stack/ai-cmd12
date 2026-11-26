@@ -1,0 +1,6 @@
+{"time": "2026-11-26T20:43:14.177901", "query": "show active network connections with their process ids", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T20:43:14.586838", "query": "show active network connections with their process ids", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T20:43:15.842007", "query": "show active network connections with their process ids", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T20:43:16.249740", "query": "show active network connections with their process ids", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T20:43:17.470492", "query": "show active network connections with their process ids", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T20:43:17.878278", "query": "show active network connections with their process ids", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}

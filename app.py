@@ -200,13 +200,18 @@ def _cleanup_pending():
 
 
 def _cleanup_plans():
-    """Drop expired or finished PLANS entries. Called opportunistically."""
+    """
+    Drop PLANS entries that are past their TTL.
+
+    Done plans are NOT deleted immediately: a done plan may still be read
+    by a late /plan/continue/stream or a client polling for the final
+    answer. Deleting on 'done' races with those clients. Instead, every
+    plan (done or not) is retained until PLAN_TTL seconds after creation.
+    """
     now = time.time()
     expired = []
     for k, v in PLANS.items():
-        if v.get("status") == "done":
-            expired.append(k)
-        elif now - v.get("created_at", 0) > PLAN_TTL:
+        if now - v.get("created_at", 0) > PLAN_TTL:
             expired.append(k)
     for k in expired:
         PLANS.pop(k, None)

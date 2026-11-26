@@ -233,6 +233,7 @@
 		let currentAwaitingSubtask = null;
 		let activeStream = null;
 		let pendingConfirm = null;
+		let executionStarted = false;
 
 		function setStatus(text) { statusEl.textContent = text || ""; }
 		function setBusy(busy) { sendBtn.disabled = busy; clearBtn.disabled = busy; }
@@ -253,6 +254,8 @@
 			currentDenied = [];
 			currentAwaitingSubtask = null;
 			pendingConfirm = null;
+			executionStarted = false;
+			streamActive = false;
 			planListEl.innerHTML = "<span class='meta'>No plan yet. Ask a question below.</span>";
 			executorBody.textContent = "";
 			executorBody.className = "panel-body";
@@ -443,6 +446,8 @@
 					return;
 				}
 				// After the confirm POST, resume via the streaming endpoint.
+				// executionStarted is already true for this plan; we only
+				// resume, we do not re-start.
 				await continueStream(data.plan_id || planId);
 			} catch (err) {
 				executorBody.textContent = "[network error] " + err.message;
@@ -452,7 +457,14 @@
 			}
 		}
 
+		let streamActive = false;
+
 		async function continueStream(planId) {
+			if (streamActive) {
+				console.log("[continueStream] skipped: a stream is already active");
+				return;
+			}
+			streamActive = true;
 			try {
 				const res = await fetch("/plan/continue/stream", {
 					method: "POST",
@@ -465,6 +477,8 @@
 				executorBody.className = "panel-body marker-error";
 				setBusy(false);
 				setStatus("");
+			} finally {
+				streamActive = false;
 			}
 		}
 
@@ -518,9 +532,17 @@
 				renderPlan();
 				setStatus("Plan ready — starting subtask 1...");
 				// Yield to the browser so the full plan paints before execution.
-				setTimeout(() => {
-					continueStream(data.plan_id);
-				}, 250);
+				// Double rAF guarantees at least one frame has rendered the
+				// pending plan before the execution stream opens. Guard with
+				// executionStarted so we never fire two streams for one plan.
+				requestAnimationFrame(() => {
+					requestAnimationFrame(() => {
+						if (!executionStarted) {
+							executionStarted = true;
+							continueStream(data.plan_id);
+						}
+					});
+				});
 			} else if (event === "step") {
 				currentIndex = (data.index != null) ? data.index + 1 : currentIndex;
 				currentFindings.push(data);

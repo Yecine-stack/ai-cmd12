@@ -353,8 +353,8 @@ def synthesize(query, findings):
 		lines.append("  finding: " + (f.get("finding") or ""))
 		raw = (f.get("output") or "").strip()
 		if raw:
-			excerpt = raw[:1500]
-			if len(raw) > 1500:
+			excerpt = raw[:4000]
+			if len(raw) > 4000:
 				excerpt += "\n... [excerpt truncated; " + str(len(raw)) + " chars total]"
 			lines.append("  raw output (excerpt):")
 			lines.append("    " + excerpt.replace("\n", "\n    "))
