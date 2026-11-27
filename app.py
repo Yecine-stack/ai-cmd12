@@ -15,6 +15,7 @@ from executor import execute_command
 from router import route as router_route
 from rag import retrieve_for_agent, format_for_prompt
 import coordinator
+from llm import llm, set_logger
 
 
 def _is_admin():
@@ -58,13 +59,6 @@ print("sys.executable:", sys.executable)
 print("=" * 50)
 
 app = Flask(__name__)
-
-MODEL = "qwen_7b_fullGPU:latest"
-
-client = ollama.Client(host="http://127.0.0.1:11434")
-
-TEMPERATURE = 0.3
-NUM_PREDICT = 400
 
 MAX_TURNS = 5
 MAX_ATTEMPTS = 5
@@ -166,81 +160,19 @@ def build_messages(command_prompt):
 	return messages
 
 
-PROMPTS_LOG_PATH = "llm_prompts.log"
+def call_model(messages, _tag="unknown", json_mode=False):
+    return llm.chat(messages, tag=_tag, json_mode=json_mode)
 
 
-def _log_prompt(tag, source, messages):
-    """
-    Append the full prompt (all messages) to llm_prompts.log for inspection.
-    Format: a header, then each message as [i] ROLE: content, then a separator.
-    Does NOT raise.
-    """
+def log_entry(entry):
     try:
-        with open(PROMPTS_LOG_PATH, "a", encoding="utf-8") as f:
-            f.write("=" * 80 + "\n")
-            f.write("time: " + datetime.now().isoformat() + "\n")
-            f.write("tag: " + str(tag) + "   source: " + str(source) + "\n")
-            f.write("num_messages: " + str(len(messages)) + "\n")
-            f.write("-" * 80 + "\n")
-            for i, m in enumerate(messages):
-                role = m.get("role", "?")
-                content = m.get("content", "")
-                f.write("[" + str(i) + "] " + role.upper() + ":\n")
-                f.write(content if isinstance(content, str) else str(content))
-                f.write("\n\n")
-            f.write("=" * 80 + "\n\n")
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except Exception:
         pass
 
 
-def call_model(messages, _tag="unknown"):
-    start = time.time()
-    _log_prompt(_tag, "app", messages)
-    try:
-        response = client.chat(
-            model=MODEL,
-            messages=messages,
-            options={
-                "temperature": TEMPERATURE,
-                "num_predict": NUM_PREDICT,
-            },
-        )
-        elapsed = round(time.time() - start, 3)
-        # Ollama returns timing stats in the response when available.
-        eval_count = response.get("eval_count")
-        prompt_eval_count = response.get("prompt_eval_count")
-        log_entry({
-            "time": datetime.now().isoformat(),
-            "type": "llm_call",
-            "source": "app",
-            "tag": _tag,
-            "duration_s": elapsed,
-            "model": MODEL,
-            "prompt_msgs": len(messages),
-            "eval_count": eval_count,
-            "prompt_eval_count": prompt_eval_count,
-        })
-        return response["message"]["content"]
-    except Exception as e:
-        elapsed = round(time.time() - start, 3)
-        log_entry({
-            "time": datetime.now().isoformat(),
-            "type": "llm_call",
-            "source": "app",
-            "tag": _tag,
-            "duration_s": elapsed,
-            "model": MODEL,
-            "error": str(e),
-        })
-        raise
-
-
-def log_entry(entry):
-	try:
-		with open(LOG_PATH, "a", encoding="utf-8") as f:
-			f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-	except Exception:
-		pass
+set_logger(log_entry)
 
 
 def trim_history():
@@ -249,15 +181,15 @@ def trim_history():
 
 
 def _cleanup_pending():
-    """Drop expired PENDING entries. Called opportunistically."""
-    now = time.time()
-    expired = [k for k, v in PENDING.items() if v["expires_at"] < now]
-    for k in expired:
-        PENDING.pop(k, None)
+	"""Drop expired PENDING entries. Called opportunistically."""
+	now = time.time()
+	expired = [k for k, v in PENDING.items() if v["expires_at"] < now]
+	for k in expired:
+		PENDING.pop(k, None)
 
 
 def _cleanup_plans():
-    """
+	"""
     Drop PLANS entries that are past their TTL.
 
     Done plans are NOT deleted immediately: a done plan may still be read
@@ -265,13 +197,13 @@ def _cleanup_plans():
     answer. Deleting on 'done' races with those clients. Instead, every
     plan (done or not) is retained until PLAN_TTL seconds after creation.
     """
-    now = time.time()
-    expired = []
-    for k, v in PLANS.items():
-        if now - v.get("created_at", 0) > PLAN_TTL:
-            expired.append(k)
-    for k in expired:
-        PLANS.pop(k, None)
+	now = time.time()
+	expired = []
+	for k, v in PLANS.items():
+		if now - v.get("created_at", 0) > PLAN_TTL:
+			expired.append(k)
+	for k in expired:
+		PLANS.pop(k, None)
 
 
 def _sse(name, data):
@@ -360,22 +292,22 @@ def _routing(data):
 
 
 def _format_blackboard_for_prompt():
-    """Render the blackboard as a compact block for the interpreter prompt."""
-    if not BLACKBOARD:
-        return ""
-    lines = ["Findings from previous agents on this query:"]
-    for f in BLACKBOARD:
-        lines.append("- [" + (f.get("agent") or "?") + "] " + (f.get("finding") or ""))
-    return "\n".join(lines)
+	"""Render the blackboard as a compact block for the interpreter prompt."""
+	if not BLACKBOARD:
+		return ""
+	lines = ["Findings from previous agents on this query:"]
+	for f in BLACKBOARD:
+		lines.append("- [" + (f.get("agent") or "?") + "] " + (f.get("finding") or ""))
+	return "\n".join(lines)
 
 
 def _plan_response(plan_id, plan, extra=None):
-    """
+	"""
     Build the JSON body the frontend (or curl) sees for a plan step.
     Includes enough state that the caller can drive the plan forward
     without re-deriving anything.
     """
-    body = {
+	body = {
         "type": "plan",
         "plan_id": plan_id,
         "query": plan["query"],
@@ -384,17 +316,17 @@ def _plan_response(plan_id, plan, extra=None):
         "index": plan["index"],
         "status": plan["status"],
     }
-    if plan.get("final_answer"):
-        body["final_answer"] = plan["final_answer"]
-    if plan.get("denied_subtasks"):
-        body["denied_subtasks"] = plan["denied_subtasks"]
-    if extra:
-        body.update(extra)
-    return body
+	if plan.get("final_answer"):
+		body["final_answer"] = plan["final_answer"]
+	if plan.get("denied_subtasks"):
+		body["denied_subtasks"] = plan["denied_subtasks"]
+	if extra:
+		body.update(extra)
+	return body
 
 
 def _record_finding(plan, agent_name, subtask, command, output, finding):
-    plan["findings"].append({
+	plan["findings"].append({
         "agent": agent_name,
         "subtask": subtask,
         "command": command,
@@ -404,14 +336,14 @@ def _record_finding(plan, agent_name, subtask, command, output, finding):
 
 
 def _finalize_plan(plan_id):
-    """Synthesize the final answer and mark the plan done."""
-    plan = PLANS.get(plan_id)
-    if plan is None:
-        return None
-    final = coordinator.synthesize(plan["query"], plan["findings"])
-    plan["final_answer"] = final
-    plan["status"] = "done"
-    log_entry({
+	"""Synthesize the final answer and mark the plan done."""
+	plan = PLANS.get(plan_id)
+	if plan is None:
+		return None
+	final = coordinator.synthesize(plan["query"], plan["findings"])
+	plan["final_answer"] = final
+	plan["status"] = "done"
+	log_entry({
         "time": datetime.now().isoformat(),
         "type": "plan_final",
         "plan_id": plan_id,
@@ -419,11 +351,11 @@ def _finalize_plan(plan_id):
         "findings": plan["findings"],
         "final_answer": final,
     })
-    return plan
+	return plan
 
 
 def _run_next_subtask(plan_id):
-    """
+	"""
     Execute the next subtask of a plan, sequentially.
 
     Returns a dict describing what happened:
@@ -431,54 +363,54 @@ def _run_next_subtask(plan_id):
     - {"type": "plan", "final_answer": "...", ...}  plan finished
     - {"type": "needs_confirmation", "plan_id", "nonce", "command", ...}
     """
-    plan = PLANS.get(plan_id)
-    if plan is None:
-        return {"type": "error", "message": "plan not found or expired"}
+	plan = PLANS.get(plan_id)
+	if plan is None:
+		return {"type": "error", "message": "plan not found or expired"}
 
-    if plan["status"] == "done":
-        return _plan_response(plan_id, plan)
+	if plan["status"] == "done":
+		return _plan_response(plan_id, plan)
 
-    # If index is past the end, finalize.
-    if plan["index"] >= len(plan["subtasks"]):
-        _finalize_plan(plan_id)
-        return _plan_response(plan_id, plan)
+	# If index is past the end, finalize.
+	if plan["index"] >= len(plan["subtasks"]):
+		_finalize_plan(plan_id)
+		return _plan_response(plan_id, plan)
 
-    subtask = plan["subtasks"][plan["index"]]
+	subtask = plan["subtasks"][plan["index"]]
 
-    # Route the subtask.
-    agent_name, router_fallback = coordinator.route_subtask(subtask)
+	# Route the subtask.
+	agent_name, router_fallback = coordinator.route_subtask(subtask)
 
-    # Build plan context so the command-proposer is anchored to this subtask
-    # and does not drift to a command shaped by an earlier subtask.
-    plan_context = _format_plan_context(plan["subtasks"], plan["index"], plan["findings"])
+	# Build plan context so the command-proposer is anchored to this subtask
+	# and does not drift to a command shaped by an earlier subtask.
+	plan_context = _format_plan_context(plan["subtasks"], plan["index"], plan["findings"])
 
-    # If resuming from a confirmation, seed attempts.
-    resume_attempts = None
-    if plan.get("current") and plan["current"].get("subtask") == subtask:
-        resume_attempts = plan["current"].get("attempts")
+	# If resuming from a confirmation, seed attempts.
+	resume_attempts = None
+	if plan.get("current") and plan["current"].get("subtask") == subtask:
+		resume_attempts = plan["current"].get("attempts")
 
-    # Run the loop.
-    loop_result = run_agent_loop(
+	# Run the loop.
+	loop_result = run_agent_loop(
         agent_name, subtask,
         max_attempts=MAX_ATTEMPTS,
         plan_context=plan_context,
         attempts_so_far=resume_attempts,
     )
 
-    if loop_result["status"] == "needs_confirmation":
-        # Park the plan: store the in-flight subtask, remember the nonce.
-        nonce = loop_result["nonce"]
-        PENDING[nonce]["plan_id"] = plan_id
-        PENDING[nonce]["plan_subtask"] = subtask
-        plan["status"] = "awaiting_confirmation"
-        plan["current"] = {
+	if loop_result["status"] == "needs_confirmation":
+		# Park the plan: store the in-flight subtask, remember the nonce.
+		nonce = loop_result["nonce"]
+		PENDING[nonce]["plan_id"] = plan_id
+		PENDING[nonce]["plan_subtask"] = subtask
+		plan["status"] = "awaiting_confirmation"
+		plan["current"] = {
             "agent": agent_name,
             "router_fallback": router_fallback,
             "subtask": subtask,
             "nonce": nonce,
             "attempts": loop_result.get("attempts", []),
         }
-        return {
+		return {
             "type": "needs_confirmation",
             "plan_id": plan_id,
             "nonce": nonce,
@@ -491,125 +423,125 @@ def _run_next_subtask(plan_id):
             "attempts_so_far": loop_result.get("attempts", []),
         }
 
-    # loop_result["status"] == "final"
-    attempts = loop_result.get("attempts", [])
-    last = attempts[-1] if attempts else None
-    command = last.get("command") if last else ""
-    output = last.get("output") if last else ""
-    interpretation = loop_result.get("interpretation") or ""
+	# loop_result["status"] == "final"
+	attempts = loop_result.get("attempts", [])
+	last = attempts[-1] if attempts else None
+	command = last.get("command") if last else ""
+	output = last.get("output") if last else ""
+	interpretation = loop_result.get("interpretation") or ""
 
-    _record_finding(plan, agent_name, subtask, command, output, interpretation)
-    plan["index"] += 1
-    plan["current"] = None
-    plan["status"] = "running"
+	_record_finding(plan, agent_name, subtask, command, output, interpretation)
+	plan["index"] += 1
+	plan["current"] = None
+	plan["status"] = "running"
 
-    # Early-stop check.
-    remaining = plan["subtasks"][plan["index"]:]
-    if remaining:
-        done = coordinator.check_done(plan["query"], plan["findings"], remaining)
-        if done:
-            plan["index"] = len(plan["subtasks"])
-    _finalize_if_done(plan_id)
+	# Early-stop check.
+	remaining = plan["subtasks"][plan["index"]:]
+	if remaining:
+		done = coordinator.check_done(plan["query"], plan["findings"], remaining)
+		if done:
+			plan["index"] = len(plan["subtasks"])
+	_finalize_if_done(plan_id)
 
-    return _plan_response(plan_id, plan)
+	return _plan_response(plan_id, plan)
 
 
 def _finalize_if_done(plan_id):
-    plan = PLANS.get(plan_id)
-    if plan is None:
-        return
-    if plan["index"] >= len(plan["subtasks"]) and plan["status"] != "done":
-        _finalize_plan(plan_id)
+	plan = PLANS.get(plan_id)
+	if plan is None:
+		return
+	if plan["index"] >= len(plan["subtasks"]) and plan["status"] != "done":
+		_finalize_plan(plan_id)
 
 
 def _resume_plan_after_denial(plan_id):
-    """
+	"""
     Called from /plan/confirm when the user denied a command.
     Records the subtask as denied, advances the index, and continues.
     """
-    plan = PLANS.get(plan_id)
-    if plan is None:
-        return None
+	plan = PLANS.get(plan_id)
+	if plan is None:
+		return None
 
-    current = plan.get("current") or {}
-    subtask = current.get("subtask") or ""
-    agent_name = current.get("agent") or "system"
+	current = plan.get("current") or {}
+	subtask = current.get("subtask") or ""
+	agent_name = current.get("agent") or "system"
 
-    _record_finding(
+	_record_finding(
         plan, agent_name, subtask,
         "(denied)", "", "[command denied by user — subtask skipped]",
     )
-    plan.setdefault("denied_subtasks", []).append(subtask)
-    plan["index"] += 1
-    plan["current"] = None
-    plan["status"] = "running"
+	plan.setdefault("denied_subtasks", []).append(subtask)
+	plan["index"] += 1
+	plan["current"] = None
+	plan["status"] = "running"
 
-    _finalize_if_done(plan_id)
-    return _run_next_subtask(plan_id)
+	_finalize_if_done(plan_id)
+	return _run_next_subtask(plan_id)
 
 
 def _resume_plan_after_allow(plan_id, nonce, decision):
-    """
+	"""
     Called from /plan/confirm when the user allowed a command.
     Executes it, records the attempt, advances the plan.
     """
-    plan = PLANS.get(plan_id)
-    if plan is None:
-        return None
+	plan = PLANS.get(plan_id)
+	if plan is None:
+		return None
 
-    entry = PENDING.pop(nonce, None)
-    if entry is None:
-        return {"type": "error", "message": "confirmation expired or invalid"}
+	entry = PENDING.pop(nonce, None)
+	if entry is None:
+		return {"type": "error", "message": "confirmation expired or invalid"}
 
-    current = plan.get("current") or {}
-    subtask = current.get("subtask") or ""
-    agent_name = current.get("agent") or "system"
-    command_string = entry.get("command") or ""
-    attempts_so_far = entry.get("attempts_so_far", [])
+	current = plan.get("current") or {}
+	subtask = current.get("subtask") or ""
+	agent_name = current.get("agent") or "system"
+	command_string = entry.get("command") or ""
+	attempts_so_far = entry.get("attempts_so_far", [])
 
-    if agent_name not in AGENTS:
-        return {"type": "error", "message": "unknown agent: " + agent_name}
+	if agent_name not in AGENTS:
+		return {"type": "error", "message": "unknown agent: " + agent_name}
 
-    agent = AGENTS[agent_name]
-    allowlist_name = agent["allowlist_name"]
+	agent = AGENTS[agent_name]
+	allowlist_name = agent["allowlist_name"]
 
-    result = execute_command(
+	result = execute_command(
         {"cmd": command_string},
         allowlist_name,
         bypass_allowlist=True,
     )
 
-    attempt_num = len(attempts_so_far) + 1
-    attempt = _make_attempt_dict(attempt_num, result)
-    attempts = attempts_so_far + [attempt]
+	attempt_num = len(attempts_so_far) + 1
+	attempt = _make_attempt_dict(attempt_num, result)
+	attempts = attempts_so_far + [attempt]
 
-    # Failure assessment on the allow path (same logic as /confirm).
-    if (not attempt["ok"]) and (not attempt["rejected"]) and attempt_num < MAX_ATTEMPTS:
-        assessment = _assess_failure(_agent_label(agent_name), subtask, attempts)
-        if assessment == "retry":
-            # Resume the SAME subtask, carrying prior attempts so the
-            # attempt budget is not reset.
-            plan_context = _format_plan_context(
+	# Failure assessment on the allow path (same logic as /confirm).
+	if (not attempt["ok"]) and (not attempt["rejected"]) and attempt_num < MAX_ATTEMPTS:
+		assessment = _assess_failure(_agent_label(agent_name), subtask, attempts)
+		if assessment == "retry":
+			# Resume the SAME subtask, carrying prior attempts so the
+			# attempt budget is not reset.
+			plan_context = _format_plan_context(
                 plan["subtasks"], plan["index"], plan["findings"]
             )
-            loop_result = run_agent_loop(
+			loop_result = run_agent_loop(
                 agent_name, subtask,
                 max_attempts=MAX_ATTEMPTS,
                 plan_context=plan_context,
                 attempts_so_far=attempts,
             )
-            if loop_result["status"] == "needs_confirmation":
-                nonce2 = loop_result["nonce"]
-                PENDING[nonce2]["plan_id"] = plan_id
-                PENDING[nonce2]["plan_subtask"] = subtask
-                plan["status"] = "awaiting_confirmation"
-                plan["current"] = {
+			if loop_result["status"] == "needs_confirmation":
+				nonce2 = loop_result["nonce"]
+				PENDING[nonce2]["plan_id"] = plan_id
+				PENDING[nonce2]["plan_subtask"] = subtask
+				plan["status"] = "awaiting_confirmation"
+				plan["current"] = {
                     "agent": agent_name,
                     "subtask": subtask,
                     "nonce": nonce2,
                     "attempts": loop_result.get("attempts", attempts),
                 }
-                return {
+				return {
                     "type": "needs_confirmation",
                     "plan_id": plan_id,
                     "nonce": nonce2,
@@ -621,23 +553,23 @@ def _resume_plan_after_allow(plan_id, nonce, decision):
                     "attempt_num": len(loop_result.get("attempts", [])) + 1,
                     "attempts_so_far": loop_result.get("attempts", []),
                 }
-            # Loop reached a final state; fall through and record it.
-            attempts = loop_result.get("attempts", attempts)
-            last2 = attempts[-1] if attempts else None
-            command_string = last2.get("command") if last2 else command_string
-            attempt = last2 if last2 else attempt
+			# Loop reached a final state; fall through and record it.
+			attempts = loop_result.get("attempts", attempts)
+			last2 = attempts[-1] if attempts else None
+			command_string = last2.get("command") if last2 else command_string
+			attempt = last2 if last2 else attempt
 
-    output = attempt.get("output") or ""
-    cap_hit = attempt["truncated"] and attempt_num >= MAX_ATTEMPTS
-    interpretation = _interpret(agent, subtask, attempts, cap_hit, attempt["rejected"])
+	output = attempt.get("output") or ""
+	cap_hit = attempt["truncated"] and attempt_num >= MAX_ATTEMPTS
+	interpretation = _interpret(agent, subtask, attempts, cap_hit, attempt["rejected"])
 
-    _record_finding(plan, agent_name, subtask, command_string, output, interpretation)
-    plan["index"] += 1
-    plan["current"] = None
-    plan["status"] = "running"
+	_record_finding(plan, agent_name, subtask, command_string, output, interpretation)
+	plan["index"] += 1
+	plan["current"] = None
+	plan["status"] = "running"
 
-    _finalize_if_done(plan_id)
-    return _run_next_subtask(plan_id)
+	_finalize_if_done(plan_id)
+	return _run_next_subtask(plan_id)
 
 
 def _interpret(agent, user_message, attempts, cap_hit, last_rejected):
@@ -726,7 +658,7 @@ def _assess_failure(agent_label, user_message, attempts):
         {"role": "user", "content": "Decide now. Output only the JSON."},
     ]
 	try:
-		raw = call_model(messages, _tag="assess_failure")
+		raw = call_model(messages, _tag="assess_failure", json_mode=True)
 	except Exception:
 		return "give_up"
 
@@ -740,60 +672,60 @@ def _assess_failure(agent_label, user_message, attempts):
 
 
 def _assess(agent_label, user_message, attempts):
-    """
+	"""
     Ask the model whether the current truncated attempt is sufficient.
     Returns "answer" or "retry". On any failure, defaults to "retry" (safe).
     """
-    prompt = _build_assessment_prompt(agent_label, user_message, attempts)
-    messages = [
+	prompt = _build_assessment_prompt(agent_label, user_message, attempts)
+	messages = [
         {"role": "system", "content": prompt},
         {"role": "user", "content": "Decide now. Output only the JSON."},
     ]
-    try:
-        raw = call_model(messages, _tag="assess_truncation")
-    except Exception:
-        return "retry"
+	try:
+		raw = call_model(messages, _tag="assess_truncation", json_mode=True)
+	except Exception:
+		return "retry"
 
-    parsed, _ = parse_json_lenient(raw)
-    if not isinstance(parsed, dict):
-        return "retry"
-    action = parsed.get("action")
-    if action not in ("answer", "retry"):
-        return "retry"
-    return action
+	parsed, _ = parse_json_lenient(raw)
+	if not isinstance(parsed, dict):
+		return "retry"
+	action = parsed.get("action")
+	if action not in ("answer", "retry"):
+		return "retry"
+	return action
 
 
 def _format_plan_context(subtasks, index, findings):
-    """
+	"""
     Build a compact block describing what this plan has already established,
     so the command-proposer is anchored to the CURRENT subtask and does not
     drift to a command shaped by an earlier subtask.
 
     Returns "" when there is no prior context (first subtask).
     """
-    if index <= 0 or not findings:
-        return ""
+	if index <= 0 or not findings:
+		return ""
 
-    lines = ["This is part of a multi-step diagnostic plan for the user."]
-    lines.append("Subtasks already executed:")
-    for i, f in enumerate(findings):
-        lines.append(
+	lines = ["This is part of a multi-step diagnostic plan for the user."]
+	lines.append("Subtasks already executed:")
+	for i, f in enumerate(findings):
+		lines.append(
             "  " + str(i + 1) + ". " + (f.get("subtask") or "")
             + "  ->  " + (f.get("finding") or "")[:200]
         )
-    lines.append("")
-    lines.append("The CURRENT subtask you must propose a command for is:")
-    lines.append("  " + subtasks[index])
-    lines.append("")
-    lines.append("Propose a command that answers the CURRENT subtask.")
-    lines.append("Do NOT propose a command that repeats an earlier subtask.")
-    lines.append("Do NOT be influenced by the commands used for earlier subtasks.")
-    return "\n".join(lines)
+	lines.append("")
+	lines.append("The CURRENT subtask you must propose a command for is:")
+	lines.append("  " + subtasks[index])
+	lines.append("")
+	lines.append("Propose a command that answers the CURRENT subtask.")
+	lines.append("Do NOT propose a command that repeats an earlier subtask.")
+	lines.append("Do NOT be influenced by the commands used for earlier subtasks.")
+	return "\n".join(lines)
 
 
 def run_agent_loop(agent_name, user_message, max_attempts=None,
                 plan_context="", attempts_so_far=None):
-    """
+	"""
     Run the full propose -> execute -> assess -> retry loop for ONE agent
     on ONE message, server-side, synchronously.
 
@@ -824,11 +756,11 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
     Never raises. On any model or execution error, returns a final result
     with an error interpretation so the caller can continue.
     """
-    if max_attempts is None:
-        max_attempts = MAX_ATTEMPTS
+	if max_attempts is None:
+		max_attempts = MAX_ATTEMPTS
 
-    if agent_name not in AGENTS:
-        return {
+	if agent_name not in AGENTS:
+		return {
             "status": "final",
             "attempts": [],
             "interpretation": "[unknown agent: " + str(agent_name) + "]",
@@ -839,20 +771,20 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
             "agent_label": _agent_label(agent_name),
         }
 
-    agent = AGENTS[agent_name]
-    label = _agent_label(agent_name)
-    allowlist_name = agent["allowlist_name"]
+	agent = AGENTS[agent_name]
+	label = _agent_label(agent_name)
+	allowlist_name = agent["allowlist_name"]
 
-    # Seed attempts from prior state if this subtask is being resumed.
-    attempts = list(attempts_so_far) if attempts_so_far else []
+	# Seed attempts from prior state if this subtask is being resumed.
+	attempts = list(attempts_so_far) if attempts_so_far else []
 
-    # ---- RAG retrieval (only when starting a subtask fresh) ----
-    reference_text = ""
-    if not attempts:
-        try:
-            refs = retrieve_for_agent(agent_name, user_message, k=3)
-            reference_text = format_for_prompt(refs)
-            log_entry({
+	# ---- RAG retrieval (only when starting a subtask fresh) ----
+	reference_text = ""
+	if not attempts:
+		try:
+			refs = retrieve_for_agent(agent_name, user_message, k=3)
+			reference_text = format_for_prompt(refs)
+			log_entry({
                 "time": datetime.now().isoformat(),
                 "agent": agent_name,
                 "user": user_message,
@@ -860,8 +792,8 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
                 "rag_empty": not bool(reference_text),
                 "type": "rag",
             })
-        except Exception as e:
-            log_entry({
+		except Exception as e:
+			log_entry({
                 "time": datetime.now().isoformat(),
                 "agent": agent_name,
                 "user": user_message,
@@ -869,20 +801,20 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
                 "type": "rag",
             })
 
-    while len(attempts) < max_attempts:
-        attempt_num = len(attempts) + 1
+	while len(attempts) < max_attempts:
+		attempt_num = len(attempts) + 1
 
-        # ---- Determine retry mode from previous attempt ----
-        retry_mode = "truncation"
-        prev = attempts[-1] if attempts else None
-        if prev is not None and not prev.get("truncated") and not prev.get("ok"):
-            retry_mode = "failure"
+		# ---- Determine retry mode from previous attempt ----
+		retry_mode = "truncation"
+		prev = attempts[-1] if attempts else None
+		if prev is not None and not prev.get("truncated") and not prev.get("ok"):
+			retry_mode = "failure"
 
-        # ---- Build command prompt ----
-        if attempt_num == 1:
-            messages_for_command = build_messages(agent["command_prompt"])
-            if reference_text:
-                messages_for_command.insert(1, {
+		# ---- Build command prompt ----
+		if attempt_num == 1:
+			messages_for_command = build_messages(agent["command_prompt"])
+			if reference_text:
+				messages_for_command.insert(1, {
                     "role": "system",
                     "content": (
                         reference_text
@@ -892,24 +824,24 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
                         + "the allowlist and examples."
                     ),
                 })
-            if plan_context:
-                messages_for_command.append({"role": "user", "content": plan_context})
-            messages_for_command.append({"role": "user", "content": user_message})
-        else:
-            retry_prompt = _build_retry_prompt(
+			if plan_context:
+				messages_for_command.append({"role": "user", "content": plan_context})
+			messages_for_command.append({"role": "user", "content": user_message})
+		else:
+			retry_prompt = _build_retry_prompt(
                 label, user_message, attempts,
                 mode=retry_mode, reference_text=reference_text,
             )
-            messages_for_command = [
+			messages_for_command = [
                 {"role": "system", "content": retry_prompt},
                 {"role": "user", "content": "Propose the next command now."},
             ]
 
-        try:
-            command_raw = call_model(messages_for_command, _tag="propose_command_loop")
-        except Exception as e:
-            interpretation = "[command model call failed: " + str(e) + "]"
-            return {
+		try:
+			command_raw = call_model(messages_for_command, _tag="propose_command_loop", json_mode=True)
+		except Exception as e:
+			interpretation = "[command model call failed: " + str(e) + "]"
+			return {
                 "status": "final",
                 "attempts": attempts,
                 "interpretation": interpretation,
@@ -920,10 +852,10 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
                 "agent_label": label,
             }
 
-        parsed, method = parse_json_lenient(command_raw)
-        if parsed is None:
-            interpretation = "[command parse error: " + method + "]"
-            return {
+		parsed, method = parse_json_lenient(command_raw)
+		if parsed is None:
+			interpretation = "[command parse error: " + method + "]"
+			return {
                 "status": "final",
                 "attempts": attempts,
                 "interpretation": interpretation,
@@ -934,10 +866,10 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
                 "agent_label": label,
             }
 
-        cmd_string = parsed.get("cmd") if isinstance(parsed, dict) else None
-        if not isinstance(cmd_string, str):
-            interpretation = "[invalid command shape: no cmd string]"
-            return {
+		cmd_string = parsed.get("cmd") if isinstance(parsed, dict) else None
+		if not isinstance(cmd_string, str):
+			interpretation = "[invalid command shape: no cmd string]"
+			return {
                 "status": "final",
                 "attempts": attempts,
                 "interpretation": interpretation,
@@ -948,7 +880,7 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
                 "agent_label": label,
             }
 
-        log_entry({
+		log_entry({
             "time": datetime.now().isoformat(),
             "type": "command_proposed",
             "agent": agent_name,
@@ -957,13 +889,13 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
             "command": cmd_string,
         })
 
-        result = execute_command(parsed, allowlist_name)
+		result = execute_command(parsed, allowlist_name)
 
-        # ---- Confirmation needed -> return to caller to park and prompt ----
-        if result.get("needs_confirmation"):
-            _cleanup_pending()
-            nonce = uuid.uuid4().hex
-            PENDING[nonce] = {
+		# ---- Confirmation needed -> return to caller to park and prompt ----
+		if result.get("needs_confirmation"):
+			_cleanup_pending()
+			nonce = uuid.uuid4().hex
+			PENDING[nonce] = {
                 "command": result["command"],
                 "agent": agent_name,
                 "allowlist_name": allowlist_name,
@@ -971,7 +903,7 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
                 "attempts_so_far": attempts,
                 "expires_at": time.time() + PENDING_TTL,
             }
-            return {
+			return {
                 "status": "needs_confirmation",
                 "attempts": attempts,
                 "command": result["command"],
@@ -980,13 +912,13 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
                 "agent_label": label,
             }
 
-        attempt = _make_attempt_dict(attempt_num, result)
-        attempts = attempts + [attempt]
+		attempt = _make_attempt_dict(attempt_num, result)
+		attempts = attempts + [attempt]
 
-        # ---- Failure + budget left? -> failure assessor decides retry/give_up ----
-        if (not attempt["ok"]) and (not attempt["rejected"]) and attempt_num < max_attempts:
-            assessment = _assess_failure(label, user_message, attempts)
-            log_entry({
+		# ---- Failure + budget left? -> failure assessor decides retry/give_up ----
+		if (not attempt["ok"]) and (not attempt["rejected"]) and attempt_num < max_attempts:
+			assessment = _assess_failure(label, user_message, attempts)
+			log_entry({
                 "time": datetime.now().isoformat(),
                 "agent": agent_name,
                 "user": user_message,
@@ -994,14 +926,14 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
                 "assessment": assessment,
                 "type": "failure_assessment",
             })
-            if assessment == "retry":
-                continue
-            # give_up falls through to final interpretation
+			if assessment == "retry":
+				continue
+			# give_up falls through to final interpretation
 
-        # ---- Truncated + budget left? -> assess whether to retry ----
-        if attempt["truncated"] and attempt_num < max_attempts:
-            assessment = _assess(label, user_message, attempts)
-            log_entry({
+		# ---- Truncated + budget left? -> assess whether to retry ----
+		if attempt["truncated"] and attempt_num < max_attempts:
+			assessment = _assess(label, user_message, attempts)
+			log_entry({
                 "time": datetime.now().isoformat(),
                 "agent": agent_name,
                 "user": user_message,
@@ -1009,10 +941,10 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
                 "assessment": assessment,
                 "type": "assessment",
             })
-            if assessment == "answer":
-                cap_hit = False
-                interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
-                return {
+			if assessment == "answer":
+				cap_hit = False
+				interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
+				return {
                     "status": "final",
                     "attempts": attempts,
                     "interpretation": interpretation,
@@ -1022,12 +954,12 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
                     "agent": agent_name,
                     "agent_label": label,
                 }
-            continue
+			continue
 
-        # ---- Final ----
-        cap_hit = attempt["truncated"] and attempt_num >= max_attempts
-        interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
-        return {
+		# ---- Final ----
+		cap_hit = attempt["truncated"] and attempt_num >= max_attempts
+		interpretation = _interpret(agent, user_message, attempts, cap_hit, attempt["rejected"])
+		return {
             "status": "final",
             "attempts": attempts,
             "interpretation": interpretation,
@@ -1038,10 +970,10 @@ def run_agent_loop(agent_name, user_message, max_attempts=None,
             "agent_label": label,
         }
 
-    # ---- Budget exhausted without a final return (defensive) ----
-    cap_hit = True
-    interpretation = _interpret(agent, user_message, attempts, cap_hit, False)
-    return {
+	# ---- Budget exhausted without a final return (defensive) ----
+	cap_hit = True
+	interpretation = _interpret(agent, user_message, attempts, cap_hit, False)
+	return {
         "status": "final",
         "attempts": attempts,
         "interpretation": interpretation,
@@ -1138,7 +1070,7 @@ def chat():
 		]
 
 	try:
-		command_raw = call_model(messages_for_command, _tag="propose_command_chat")
+		command_raw = call_model(messages_for_command, _tag="propose_command_chat", json_mode=True)
 	except Exception as e:
 		return jsonify({"type": "error", "message": "Command model call failed: " + str(e)}), 500
 
@@ -1311,25 +1243,25 @@ def chat():
 
 @app.route("/plan", methods=["POST"])
 def plan_start():
-    """
+	"""
     Start a sequential multi-subtask plan for a user query.
 
     Body: {"message": "<query>"}
     Response: a plan step (see _plan_response) or a needs_confirmation.
     """
-    _cleanup_plans()
+	_cleanup_plans()
 
-    data = request.get_json(silent=True) or {}
-    user_message = (data.get("message") or "").strip()
+	data = request.get_json(silent=True) or {}
+	user_message = (data.get("message") or "").strip()
 
-    if not user_message:
-        return jsonify({"type": "error", "message": "Empty message"}), 400
+	if not user_message:
+		return jsonify({"type": "error", "message": "Empty message"}), 400
 
-    plan_result = coordinator.plan(user_message)
-    subtasks = plan_result.get("subtasks") or [user_message]
+	plan_result = coordinator.plan(user_message)
+	subtasks = plan_result.get("subtasks") or [user_message]
 
-    plan_id = uuid.uuid4().hex
-    PLANS[plan_id] = {
+	plan_id = uuid.uuid4().hex
+	PLANS[plan_id] = {
         "query": user_message,
         "subtasks": subtasks,
         "findings": [],
@@ -1339,7 +1271,7 @@ def plan_start():
         "created_at": time.time(),
     }
 
-    log_entry({
+	log_entry({
         "time": datetime.now().isoformat(),
         "type": "plan_start",
         "plan_id": plan_id,
@@ -1348,54 +1280,54 @@ def plan_start():
         "planner_fallback": plan_result.get("fallback", False),
     })
 
-    step = _run_next_subtask(plan_id)
-    if step.get("type") == "error":
-        return jsonify(step), 500
-    return jsonify(step)
+	step = _run_next_subtask(plan_id)
+	if step.get("type") == "error":
+		return jsonify(step), 500
+	return jsonify(step)
 
 
 @app.route("/plan/continue", methods=["POST"])
 def plan_continue():
-    """
+	"""
     Advance a parked plan. Used after a confirmation resolves, or to
     resume a plan that stopped mid-step (e.g. after a network glitch).
 
     Body: {"plan_id": "<id>"}
     """
-    _cleanup_plans()
+	_cleanup_plans()
 
-    data = request.get_json(silent=True) or {}
-    plan_id = (data.get("plan_id") or "").strip()
+	data = request.get_json(silent=True) or {}
+	plan_id = (data.get("plan_id") or "").strip()
 
-    if not plan_id:
-        return jsonify({"type": "error", "message": "missing plan_id"}), 400
+	if not plan_id:
+		return jsonify({"type": "error", "message": "missing plan_id"}), 400
 
-    plan = PLANS.get(plan_id)
-    if plan is None:
-        return jsonify({"type": "error", "message": "plan not found or expired"}), 404
+	plan = PLANS.get(plan_id)
+	if plan is None:
+		return jsonify({"type": "error", "message": "plan not found or expired"}), 404
 
-    if plan["status"] == "awaiting_confirmation":
-        return jsonify({
+	if plan["status"] == "awaiting_confirmation":
+		return jsonify({
             "type": "error",
             "message": "plan is awaiting confirmation; use /plan/confirm",
         }), 400
 
-    if plan["status"] == "done":
-        return jsonify(_plan_response(plan_id, plan))
+	if plan["status"] == "done":
+		return jsonify(_plan_response(plan_id, plan))
 
-    step = _run_next_subtask(plan_id)
-    if step.get("type") == "error":
-        return jsonify(step), 500
-    return jsonify(step)
+	step = _run_next_subtask(plan_id)
+	if step.get("type") == "error":
+		return jsonify(step), 500
+	return jsonify(step)
 
 
 def _plan_event(name, data):
-    """Format one SSE event for the plan stream."""
-    return "event: " + name + "\ndata: " + json.dumps(data, ensure_ascii=False) + "\n\n"
+	"""Format one SSE event for the plan stream."""
+	return "event: " + name + "\ndata: " + json.dumps(data, ensure_ascii=False) + "\n\n"
 
 
 def _stream_plan(plan_id, emit_plan_only=False):
-    """
+	"""
     Generator that runs a plan one subtask at a time and yields SSE events.
 
     When emit_plan_only=True, it yields ONLY the plan_start event and
@@ -1410,39 +1342,39 @@ def _stream_plan(plan_id, emit_plan_only=False):
     event: final        data: {plan_id, query, subtasks, findings, final_answer, status, denied_subtasks?}
     event: error        data: {message}
     """
-    plan = PLANS.get(plan_id)
-    if plan is None:
-        yield _plan_event("error", {"message": "plan not found or expired"})
-        return
+	plan = PLANS.get(plan_id)
+	if plan is None:
+		yield _plan_event("error", {"message": "plan not found or expired"})
+		return
 
-    # Small leading newline-free comment line so the SSE stream is open
-    # before any model call begins. This lets the browser paint the plan
-    # (which is yielded next) before the first step arrives.
-    yield ": connected\n\n"
+	# Small leading newline-free comment line so the SSE stream is open
+	# before any model call begins. This lets the browser paint the plan
+	# (which is yielded next) before the first step arrives.
+	yield ": connected\n\n"
 
-    yield _plan_event("plan_start", {
+	yield _plan_event("plan_start", {
         "plan_id": plan_id,
         "query": plan["query"],
         "subtasks": plan["subtasks"],
     })
 
-    if emit_plan_only:
-        return
+	if emit_plan_only:
+		return
 
-    # Give the browser a moment to paint the plan before the first step.
-    # time.sleep(0.15) on the server holds the stream open long enough for
-    # the client to receive and render plan_start on its own frame.
-    time.sleep(0.15)
+	# Give the browser a moment to paint the plan before the first step.
+	# time.sleep(0.15) on the server holds the stream open long enough for
+	# the client to receive and render plan_start on its own frame.
+	time.sleep(0.15)
 
-    # Emit steps until we park or finish.
-    while True:
-        plan = PLANS.get(plan_id)
-        if plan is None:
-            yield _plan_event("error", {"message": "plan lost"})
-            return
+	# Emit steps until we park or finish.
+	while True:
+		plan = PLANS.get(plan_id)
+		if plan is None:
+			yield _plan_event("error", {"message": "plan lost"})
+			return
 
-        if plan["status"] == "done":
-            payload = {
+		if plan["status"] == "done":
+			payload = {
                 "plan_id": plan_id,
                 "query": plan["query"],
                 "subtasks": plan["subtasks"],
@@ -1450,18 +1382,18 @@ def _stream_plan(plan_id, emit_plan_only=False):
                 "final_answer": plan.get("final_answer") or "",
                 "status": "done",
             }
-            if plan.get("denied_subtasks"):
-                payload["denied_subtasks"] = plan["denied_subtasks"]
-            yield _plan_event("final", payload)
-            return
+			if plan.get("denied_subtasks"):
+				payload["denied_subtasks"] = plan["denied_subtasks"]
+			yield _plan_event("final", payload)
+			return
 
-        if plan["status"] == "awaiting_confirmation":
-            cur = plan.get("current") or {}
-            nonce = cur.get("nonce")
-            if not nonce:
-                yield _plan_event("error", {"message": "plan awaiting confirmation but no nonce"})
-                return
-            yield _plan_event("needs_confirmation", {
+		if plan["status"] == "awaiting_confirmation":
+			cur = plan.get("current") or {}
+			nonce = cur.get("nonce")
+			if not nonce:
+				yield _plan_event("error", {"message": "plan awaiting confirmation but no nonce"})
+				return
+			yield _plan_event("needs_confirmation", {
                 "plan_id": plan_id,
                 "nonce": nonce,
                 "command": cur.get("command") or "",
@@ -1470,20 +1402,20 @@ def _stream_plan(plan_id, emit_plan_only=False):
                 "agent_label": _agent_label(cur.get("agent") or "system"),
                 "ttl_seconds": PENDING_TTL,
             })
-            return
+			return
 
-        # Run one subtask.
-        before_index = plan["index"]
-        before_findings = len(plan["findings"])
-        step = _run_next_subtask(plan_id)
+		# Run one subtask.
+		before_index = plan["index"]
+		before_findings = len(plan["findings"])
+		step = _run_next_subtask(plan_id)
 
-        if step.get("type") == "error":
-            yield _plan_event("error", {"message": step.get("message", "unknown")})
-            return
+		if step.get("type") == "error":
+			yield _plan_event("error", {"message": step.get("message", "unknown")})
+			return
 
-        if step.get("type") == "needs_confirmation":
-            # _run_next_subtask parked the plan. Emit confirmation event.
-            yield _plan_event("needs_confirmation", {
+		if step.get("type") == "needs_confirmation":
+			# _run_next_subtask parked the plan. Emit confirmation event.
+			yield _plan_event("needs_confirmation", {
                 "plan_id": plan_id,
                 "nonce": step["nonce"],
                 "command": step["command"],
@@ -1492,17 +1424,17 @@ def _stream_plan(plan_id, emit_plan_only=False):
                 "agent_label": step.get("agent_label", ""),
                 "ttl_seconds": step.get("ttl_seconds", PENDING_TTL),
             })
-            return
+			return
 
-        # step["type"] == "plan": a subtask completed (or was skipped).
-        plan = PLANS.get(plan_id)
-        if plan is None:
-            yield _plan_event("error", {"message": "plan lost after step"})
-            return
+		# step["type"] == "plan": a subtask completed (or was skipped).
+		plan = PLANS.get(plan_id)
+		if plan is None:
+			yield _plan_event("error", {"message": "plan lost after step"})
+			return
 
-        # Emit a step event for each NEW finding recorded during this call.
-        for f in plan["findings"][before_findings:]:
-            yield _plan_event("step", {
+		# Emit a step event for each NEW finding recorded during this call.
+		for f in plan["findings"][before_findings:]:
+			yield _plan_event("step", {
                 "index": plan["index"] - 1,
                 "subtask": f.get("subtask") or "",
                 "agent": f.get("agent") or "system",
@@ -1510,10 +1442,10 @@ def _stream_plan(plan_id, emit_plan_only=False):
                 "finding": f.get("finding") or "",
             })
 
-        # If the plan advanced but no finding was recorded (shouldn't happen),
-        # emit a generic step so the UI doesn't freeze.
-        if len(plan["findings"]) == before_findings and plan["index"] > before_index:
-            yield _plan_event("step", {
+		# If the plan advanced but no finding was recorded (shouldn't happen),
+		# emit a generic step so the UI doesn't freeze.
+		if len(plan["findings"]) == before_findings and plan["index"] > before_index:
+			yield _plan_event("step", {
                 "index": plan["index"] - 1,
                 "subtask": plan["subtasks"][plan["index"] - 1] if plan["index"] - 1 < len(plan["subtasks"]) else "",
                 "agent": "system",
@@ -1521,28 +1453,28 @@ def _stream_plan(plan_id, emit_plan_only=False):
                 "finding": "(no finding recorded)",
             })
 
-        # Loop continues: next iteration either runs another subtask,
-        # parks, or finalizes.
+		# Loop continues: next iteration either runs another subtask,
+		# parks, or finalizes.
 
 
 @app.route("/plan/stream", methods=["POST"])
 def plan_stream():
-    """
+	"""
     Streaming version of /plan. Same body, but responds with SSE events.
     """
-    _cleanup_plans()
+	_cleanup_plans()
 
-    data = request.get_json(silent=True) or {}
-    user_message = (data.get("message") or "").strip()
+	data = request.get_json(silent=True) or {}
+	user_message = (data.get("message") or "").strip()
 
-    if not user_message:
-        return jsonify({"type": "error", "message": "Empty message"}), 400
+	if not user_message:
+		return jsonify({"type": "error", "message": "Empty message"}), 400
 
-    plan_result = coordinator.plan(user_message)
-    subtasks = plan_result.get("subtasks") or [user_message]
+	plan_result = coordinator.plan(user_message)
+	subtasks = plan_result.get("subtasks") or [user_message]
 
-    plan_id = uuid.uuid4().hex
-    PLANS[plan_id] = {
+	plan_id = uuid.uuid4().hex
+	PLANS[plan_id] = {
         "query": user_message,
         "subtasks": subtasks,
         "findings": [],
@@ -1552,7 +1484,7 @@ def plan_stream():
         "created_at": time.time(),
     }
 
-    log_entry({
+	log_entry({
         "time": datetime.now().isoformat(),
         "type": "plan_start",
         "plan_id": plan_id,
@@ -1561,7 +1493,7 @@ def plan_stream():
         "planner_fallback": plan_result.get("fallback", False),
     })
 
-    return Response(
+	return Response(
         stream_with_context(_stream_plan(plan_id, emit_plan_only=True)),
         mimetype="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -1570,28 +1502,28 @@ def plan_stream():
 
 @app.route("/plan/continue/stream", methods=["POST"])
 def plan_continue_stream():
-    """
+	"""
     Streaming version of /plan/continue.
     """
-    _cleanup_plans()
+	_cleanup_plans()
 
-    data = request.get_json(silent=True) or {}
-    plan_id = (data.get("plan_id") or "").strip()
+	data = request.get_json(silent=True) or {}
+	plan_id = (data.get("plan_id") or "").strip()
 
-    if not plan_id:
-        return jsonify({"type": "error", "message": "missing plan_id"}), 400
+	if not plan_id:
+		return jsonify({"type": "error", "message": "missing plan_id"}), 400
 
-    plan = PLANS.get(plan_id)
-    if plan is None:
-        return jsonify({"type": "error", "message": "plan not found or expired"}), 404
+	plan = PLANS.get(plan_id)
+	if plan is None:
+		return jsonify({"type": "error", "message": "plan not found or expired"}), 404
 
-    if plan["status"] == "awaiting_confirmation":
-        return jsonify({
+	if plan["status"] == "awaiting_confirmation":
+		return jsonify({
             "type": "error",
             "message": "plan is awaiting confirmation; use /plan/confirm",
         }), 400
 
-    return Response(
+	return Response(
         stream_with_context(_stream_plan(plan_id)),
         mimetype="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -1600,42 +1532,42 @@ def plan_continue_stream():
 
 @app.route("/plan/confirm", methods=["POST"])
 def plan_confirm():
-    """
+	"""
     Resolve a confirmation for a plan-scoped command.
 
     Body: {"plan_id": "<id>", "nonce": "<hex>", "decision": "allow"|"deny"}
     """
-    _cleanup_plans()
+	_cleanup_plans()
 
-    data = request.get_json(silent=True) or {}
-    plan_id = (data.get("plan_id") or "").strip()
-    nonce = (data.get("nonce") or "").strip()
-    decision = (data.get("decision") or "").strip().lower()
+	data = request.get_json(silent=True) or {}
+	plan_id = (data.get("plan_id") or "").strip()
+	nonce = (data.get("nonce") or "").strip()
+	decision = (data.get("decision") or "").strip().lower()
 
-    if not plan_id or not nonce or decision not in ("allow", "deny"):
-        return jsonify({"type": "error", "message": "invalid plan_id, nonce, or decision"}), 400
+	if not plan_id or not nonce or decision not in ("allow", "deny"):
+		return jsonify({"type": "error", "message": "invalid plan_id, nonce, or decision"}), 400
 
-    plan = PLANS.get(plan_id)
-    if plan is None:
-        return jsonify({"type": "error", "message": "plan not found or expired"}), 404
+	plan = PLANS.get(plan_id)
+	if plan is None:
+		return jsonify({"type": "error", "message": "plan not found or expired"}), 404
 
-    if plan["status"] != "awaiting_confirmation":
-        return jsonify({"type": "error", "message": "plan is not awaiting confirmation"}), 400
+	if plan["status"] != "awaiting_confirmation":
+		return jsonify({"type": "error", "message": "plan is not awaiting confirmation"}), 400
 
-    current = plan.get("current") or {}
-    if current.get("nonce") != nonce:
-        return jsonify({"type": "error", "message": "nonce does not match the parked plan"}), 400
+	current = plan.get("current") or {}
+	if current.get("nonce") != nonce:
+		return jsonify({"type": "error", "message": "nonce does not match the parked plan"}), 400
 
-    if decision == "deny":
-        step = _resume_plan_after_denial(plan_id)
-    else:
-        step = _resume_plan_after_allow(plan_id, nonce, decision)
+	if decision == "deny":
+		step = _resume_plan_after_denial(plan_id)
+	else:
+		step = _resume_plan_after_allow(plan_id, nonce, decision)
 
-    if step is None:
-        return jsonify({"type": "error", "message": "plan resume failed"}), 500
-    if step.get("type") == "error":
-        return jsonify(step), 500
-    return jsonify(step)
+	if step is None:
+		return jsonify({"type": "error", "message": "plan resume failed"}), 500
+	if step.get("type") == "error":
+		return jsonify(step), 500
+	return jsonify(step)
 
 
 @app.route("/confirm", methods=["POST"])

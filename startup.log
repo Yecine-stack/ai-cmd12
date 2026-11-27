@@ -1,0 +1,2 @@
+ShellExecuteW returned: 5 (>32 means success)
+Elevation failed. UAC was denied or ShellExecuteW returned an error.

@@ -62,3 +62,21 @@ IsUserAnAdmin=True  cmd=netstat -ano
 IsUserAnAdmin=True  cmd=tasklist /fo csv
 IsUserAnAdmin=True  cmd=netstat -ano
 IsUserAnAdmin=True  cmd=tasklist
+IsUserAnAdmin=True  cmd=mkdir new_folder
+IsUserAnAdmin=True  cmd=mkdir newfolder
+IsUserAnAdmin=True  cmd=powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%USERPROFILE%\Desktop\demo.lnk'); $s.TargetPath='C:\Windows\System32\notepad.exe'; $s.Save()"
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=tasklist /svc
+IsUserAnAdmin=True  cmd=mkdir folder111
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=tasklist
+IsUserAnAdmin=True  cmd=ipconfig /all
+IsUserAnAdmin=True  cmd=netsh advfirewall show allprofiles
+IsUserAnAdmin=True  cmd=fsutil volume diskfree c:
+IsUserAnAdmin=True  cmd=sc query state= all
+IsUserAnAdmin=True  cmd=sc query state= all | findstr /i /c:"SERVICE_NAME:" /c:"DISPLAY_NAME:" /c:"TYPE :" /c:"STATE :"
+IsUserAnAdmin=True  cmd=net share
+IsUserAnAdmin=True  cmd=netstat -an
+IsUserAnAdmin=True  cmd=net user
+IsUserAnAdmin=True  cmd=dir /s /b agentic projet.txt
+IsUserAnAdmin=True  cmd=dir /s /b agentic projet.txt

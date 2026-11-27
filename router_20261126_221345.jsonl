@@ -1,0 +1,4 @@
+{"time": "2026-11-26T22:14:27.450352", "query": "create a new folder in the current directory", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-26T22:15:04.859864", "query": "create a shortcut on the desktop that opens Notepad", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-26T22:15:48.534414", "query": "show active network connections with their process ids", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-26T22:16:12.861647", "query": "list running processes with their process ids and names", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}

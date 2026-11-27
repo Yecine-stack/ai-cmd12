@@ -2,21 +2,13 @@ import json
 import re
 from datetime import datetime
 
-import ollama
-
 from router import route as router_route
+from llm import llm
 
-
-MODEL = "qwen_7b_fullGPU:latest"
-
-TEMPERATURE = 0.2
-NUM_PREDICT = 400
 
 MAX_SUBTASKS = 4
 
 LOG_PATH = "coordinator_" + datetime.now().strftime("%Y%m%d_%H%M%S") + ".jsonl"
-
-client = ollama.Client(host="http://127.0.0.1:11434")
 
 
 COORDINATOR_PROMPT = (
@@ -192,71 +184,10 @@ def log_entry(entry):
 		pass
 
 
-PROMPTS_LOG_PATH = "llm_prompts.log"
-
-
-def _log_prompt(tag, source, messages):
-    """
-    Append the full prompt (all messages) to llm_prompts.log for inspection.
-    Format: a header, then each message as [i] ROLE: content, then a separator.
-    Does NOT raise.
-    """
-    try:
-        with open(PROMPTS_LOG_PATH, "a", encoding="utf-8") as f:
-            f.write("=" * 80 + "\n")
-            f.write("time: " + datetime.now().isoformat() + "\n")
-            f.write("tag: " + str(tag) + "   source: " + str(source) + "\n")
-            f.write("num_messages: " + str(len(messages)) + "\n")
-            f.write("-" * 80 + "\n")
-            for i, m in enumerate(messages):
-                role = m.get("role", "?")
-                content = m.get("content", "")
-                f.write("[" + str(i) + "] " + role.upper() + ":\n")
-                f.write(content if isinstance(content, str) else str(content))
-                f.write("\n\n")
-            f.write("=" * 80 + "\n\n")
-    except Exception:
-        pass
-
-
-def _call_model(messages, num_predict=NUM_PREDICT, _tag="unknown"):
-    import time as _time
-    start = _time.time()
-    _log_prompt(_tag, "coordinator", messages)
-    try:
-        response = client.chat(
-            model=MODEL,
-            messages=messages,
-            options={
-                "temperature": TEMPERATURE,
-                "num_predict": num_predict,
-            },
-        )
-        elapsed = round(_time.time() - start, 3)
-        log_entry({
-            "time": datetime.now().isoformat(),
-            "type": "llm_call",
-            "source": "coordinator",
-            "tag": _tag,
-            "duration_s": elapsed,
-            "model": MODEL,
-            "prompt_msgs": len(messages),
-            "eval_count": response.get("eval_count"),
-            "prompt_eval_count": response.get("prompt_eval_count"),
-        })
-        return response["message"]["content"]
-    except Exception as e:
-        elapsed = round(_time.time() - start, 3)
-        log_entry({
-            "time": datetime.now().isoformat(),
-            "type": "llm_call",
-            "source": "coordinator",
-            "tag": _tag,
-            "duration_s": elapsed,
-            "model": MODEL,
-            "error": str(e),
-        })
-        raise
+def _call_model(messages, num_predict=None, _tag="unknown", json_mode=False):
+	# num_predict is accepted for call-site compatibility but ignored:
+	# MAX_TOKENS now lives in config.py and applies to every call.
+	return llm.chat(messages, tag=_tag, json_mode=json_mode)
 
 
 def plan(query):
@@ -271,7 +202,7 @@ def plan(query):
 	]
 
 	try:
-		raw = _call_model(messages, num_predict=300, _tag="plan")
+		raw = _call_model(messages, _tag="plan", json_mode=True)
 	except Exception as e:
 		log_entry({
 			"time": datetime.now().isoformat(),
@@ -368,7 +299,7 @@ def check_done(query, findings, remaining):
 	]
 
 	try:
-		raw = _call_model(messages, num_predict=120, _tag="check_done")
+		raw = _call_model(messages, _tag="check_done", json_mode=True)
 	except Exception:
 		return False
 
@@ -420,7 +351,7 @@ def synthesize(query, findings):
 	]
 
 	try:
-		return _call_model(messages, num_predict=600, _tag="synthesize")
+		return _call_model(messages, _tag="synthesize")
 	except Exception as e:
 		return "[synthesizer failed: " + str(e) + "]"
 

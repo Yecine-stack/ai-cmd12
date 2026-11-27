@@ -3,19 +3,12 @@ import re
 import sys
 from datetime import datetime
 
-import ollama
+from llm import llm
 
-
-MODEL = "qwen_7b_fullGPU:latest"
-
-TEMPERATURE = 0.2
-NUM_PREDICT = 100
 
 VALID_AGENTS = {"system", "network", "security"}
 
 LOG_PATH = "router_" + datetime.now().strftime("%Y%m%d_%H%M%S") + ".jsonl"
-
-client = ollama.Client(host="http://127.0.0.1:11434")
 
 
 ROUTER_PROMPT = (
@@ -139,15 +132,7 @@ def route(query):
 	]
 
 	try:
-		response = client.chat(
-			model=MODEL,
-			messages=messages,
-			options={
-				"temperature": TEMPERATURE,
-				"num_predict": NUM_PREDICT,
-			},
-		)
-		raw = response["message"]["content"]
+		raw = llm.chat(messages, tag="route", json_mode=True)
 	except Exception as e:
 		log_entry({
 			"time": datetime.now().isoformat(),

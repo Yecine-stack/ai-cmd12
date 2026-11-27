@@ -1,0 +1,12 @@
+{"time": "2026-11-27T09:55:58.421168", "query": "create a folder called folder111 in the current directory", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-27T09:56:50.410884", "query": "show active network connections with their process ids", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-27T09:57:21.635378", "query": "list running processes with their process ids and names", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-27T09:58:38.483913", "query": "show ip configuration for the primary network adapter", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-27T10:00:02.451090", "query": "check firewall status and active rules", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-27T10:01:53.998560", "query": "check free disk space on the system drive", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-27T10:32:42.962440", "query": "check for running services with unusual privileges", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-27T10:33:29.783040", "query": "list network shares and their permissions", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-27T10:33:36.967473", "query": "show open ports and active connections", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-27T10:34:09.281759", "query": "list local user accounts and their privileges", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
+{"time": "2026-11-27T10:36:00.818065", "query": "search for the file 'agentic projet.txt' on the system", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-27T11:23:11.150250", "query": "search for the file 'agentic projet.txt' on the system", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}

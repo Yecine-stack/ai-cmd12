@@ -4,3 +4,5 @@
 {"time": "2026-11-26T21:59:14.149740", "query": "list running processes with their process ids and names", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
 {"time": "2026-11-26T22:04:05.886235", "query": "create a folder named 'yecine' on the desktop", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
 {"time": "2026-11-26T22:04:42.128959", "query": "create a new folder in the user's home directory", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-26T22:07:20.554156", "query": "create a new folder named 'new_folder' in the current directory", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-26T22:08:18.149609", "query": "set environment variable DEMO1 to 0", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
