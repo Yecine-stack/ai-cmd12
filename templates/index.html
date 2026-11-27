@@ -445,9 +445,20 @@
 					setStatus("");
 					return;
 				}
-				// After the confirm POST, resume via the streaming endpoint.
-				// executionStarted is already true for this plan; we only
-				// resume, we do not re-start.
+				// If /plan/confirm itself returned a NEW needs_confirmation,
+				// the next subtask also wants approval. Render the confirm
+				// box and stop — do NOT call /plan/continue/stream, because
+				// the plan is parked again and the server will refuse.
+				if (data.type === "needs_confirmation") {
+					currentAwaitingSubtask = data.subtask || null;
+					renderPlan();
+					renderConfirmation(data);
+					setStatus("Awaiting your confirmation...");
+					setBusy(false);
+					return;
+				}
+				// Otherwise the confirm step completed and the plan advanced.
+				// Resume execution via the streaming endpoint.
 				await continueStream(data.plan_id || planId);
 			} catch (err) {
 				executorBody.textContent = "[network error] " + err.message;

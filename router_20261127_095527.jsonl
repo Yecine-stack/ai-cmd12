@@ -10,3 +10,13 @@
 {"time": "2026-11-27T10:34:09.281759", "query": "list local user accounts and their privileges", "raw": "{\"agent\": \"security\"}", "parse_method": "direct", "agent": "security", "fallback": false}
 {"time": "2026-11-27T10:36:00.818065", "query": "search for the file 'agentic projet.txt' on the system", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
 {"time": "2026-11-27T11:23:11.150250", "query": "search for the file 'agentic projet.txt' on the system", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-27T11:27:27.054429", "query": "search for the file 'agentic projet.txt' on the system", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-27T11:27:44.846857", "query": "show ip configuration for the primary network adapter", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-27T11:28:16.001610", "query": "search for the file 'agentic projet.txt'", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-27T11:29:43.272506", "query": "search for the file 'agentic projet.txt' in the system", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-27T11:31:41.812631", "query": "find the path of 'agentic projet.txt'", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-27T11:32:37.822232", "query": "show active network connections with their process ids", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-27T11:33:07.870379", "query": "list running processes with their process ids and names", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-27T11:42:13.049946", "query": "show ip configuration for the primary network adapter", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}
+{"time": "2026-11-27T11:44:47.674989", "query": "create a folder named 'folder112' in the current directory", "raw": "{\"agent\": \"system\"}", "parse_method": "direct", "agent": "system", "fallback": false}
+{"time": "2026-11-27T11:45:07.961437", "query": "show ip configuration for the primary network adapter", "raw": "{\"agent\": \"network\"}", "parse_method": "direct", "agent": "network", "fallback": false}

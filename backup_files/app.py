@@ -160,19 +160,19 @@ def build_messages(command_prompt):
 	return messages
 
 
-set_logger(log_entry)
-
-
 def call_model(messages, _tag="unknown", json_mode=False):
-	return llm.chat(messages, tag=_tag, json_mode=json_mode)
+    return llm.chat(messages, tag=_tag, json_mode=json_mode)
 
 
 def log_entry(entry):
-	try:
-		with open(LOG_PATH, "a", encoding="utf-8") as f:
-			f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-	except Exception:
-		pass
+    try:
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+set_logger(log_entry)
 
 
 def trim_history():

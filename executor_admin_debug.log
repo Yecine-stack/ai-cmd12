@@ -80,3 +80,19 @@ IsUserAnAdmin=True  cmd=netstat -an
 IsUserAnAdmin=True  cmd=net user
 IsUserAnAdmin=True  cmd=dir /s /b agentic projet.txt
 IsUserAnAdmin=True  cmd=dir /s /b agentic projet.txt
+IsUserAnAdmin=True  cmd=ipconfig /all
+IsUserAnAdmin=True  cmd=dir /s /b agentic projet.txt
+IsUserAnAdmin=True  cmd=findstr /s /i "agentic projet.txt" *.*
+IsUserAnAdmin=True  cmd=where agentic projet.txt
+IsUserAnAdmin=True  cmd=dir /s /b agentic\projet.txt
+IsUserAnAdmin=True  cmd=dir /s /b *projet.txt
+IsUserAnAdmin=True  cmd=dir /s /b agentic\projet.txt
+IsUserAnAdmin=True  cmd=dir /s /b agentic\projet.txt
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=tasklist /svc /fo csv
+IsUserAnAdmin=True  cmd=ipconfig /all
+IsUserAnAdmin=True  cmd=mkdir folder112
+IsUserAnAdmin=True  cmd=ipconfig /all
+IsUserAnAdmin=True  cmd=ipconfig /all
+IsUserAnAdmin=True  cmd=netstat -ano
+IsUserAnAdmin=True  cmd=tasklist

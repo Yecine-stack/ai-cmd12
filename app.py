@@ -1435,12 +1435,13 @@ def _stream_plan(plan_id, emit_plan_only=False):
 		# Emit a step event for each NEW finding recorded during this call.
 		for f in plan["findings"][before_findings:]:
 			yield _plan_event("step", {
-                "index": plan["index"] - 1,
-                "subtask": f.get("subtask") or "",
-                "agent": f.get("agent") or "system",
-                "command": f.get("command") or "",
-                "finding": f.get("finding") or "",
-            })
+				"index": plan["index"] - 1,
+				"subtask": f.get("subtask") or "",
+				"agent": f.get("agent") or "system",
+				"command": f.get("command") or "",
+				"finding": f.get("finding") or "",
+				"output": f.get("output") or "",
+			})
 
 		# If the plan advanced but no finding was recorded (shouldn't happen),
 		# emit a generic step so the UI doesn't freeze.
